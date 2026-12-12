@@ -23,6 +23,7 @@
 #include "../src/caps.h"
 #include "../src/context.h"
 #include "../src/ctx.h"
+#include "../src/dump.h"
 #include "../src/git.h"
 #include "../src/herdr.h"
 #include "../src/json.h"
@@ -1111,6 +1112,76 @@ static void test_session(void) {
 }
 
 
+/* dump_dir: an explicit dir wins, the default is <home>/.config/phlaude. */
+static void test_dump_dir(void) {
+  setenv("CHAT_DUMP_DIR", "/tmp/chat-dump-x", 1);
+  CHECK_STR(dump_dir(), "/tmp/chat-dump-x");
+  unsetenv("CHAT_DUMP_DIR");
+  setenv("HOME", "/tmp/home-x", 1);
+  CHECK_STR(dump_dir(), "/tmp/home-x/.config/phlaude");
+}
+
+/* dump_path: a session id and a UTC epoch become <id>-<stamp>.json. */
+static void test_dump_path(void) {
+  char path[256];
+  dump_path(path, sizeof path, "/d", "deadbeef", 0); /* 1970-01-01T00:00:00Z */
+  CHECK_STR(path, "/d/deadbeef-19700101T000000Z.json");
+}
+
+/* /dump: the whole context lands in a fresh file under $CHAT_DUMP_DIR, valid
+   pretty JSON with every message and the tool catalog, and the path names the
+   session and a timestamp. */
+static void test_dump_write(void) {
+  char dir[] = "/tmp/chat-dump-XXXXXX";
+  CHECK(mkdtemp(dir) != NULL);
+  setenv("CHAT_DUMP_DIR", dir, 1);
+  setenv("CHAT_TRACE_DIR", dir, 1);
+  session_open("0123456789abcdef0123456789abcdef");
+
+  Msg *m = calloc(4, sizeof *m);
+  int n = 0;
+  m[n].role = xstrdup("system");
+  m[n].content = xstrdup("SYS");
+  n++;
+  m[n].role = xstrdup("user");
+  m[n].content = xstrdup("one");
+  n++;
+  m[n].role = xstrdup("user");
+  m[n].content = xstrdup("two");
+  n++;
+
+  char path[512];
+  CHECK(dump_write(m, n, path, sizeof path) == 0);
+  CHECK(strncmp(path, dir, strlen(dir)) == 0);
+  CHECK(strstr(path, "0123456789abcdef0123456789abcdef-") != NULL);
+  CHECK(strstr(path, ".json") != NULL);
+
+  FILE *f = fopen(path, "r");
+  CHECK(f != NULL);
+  if (f) {
+    buf got = {0};
+    char chunk[4096];
+    size_t r;
+    while ((r = fread(chunk, 1, sizeof chunk, f)) > 0) buf_add(&got, chunk, r);
+    fclose(f);
+    /* every message is present, not just the head's first three */
+    CHECK(strstr(got.p, "\"content\": \"one\"") != NULL);
+    CHECK(strstr(got.p, "\"content\": \"two\"") != NULL);
+    CHECK(strstr(got.p, "tools:") != NULL);
+    buf_free(&got);
+  }
+
+  for (int i = 0; i < n; i++) { free(m[i].role); free(m[i].content); }
+  free(m);
+  remove(path);
+  char sp[512];
+  session_path(sp, sizeof sp, dir, session_id());
+  remove(sp);
+  remove(dir);
+  unsetenv("CHAT_DUMP_DIR");
+  unsetenv("CHAT_TRACE_DIR");
+}
+
 static void test_context_find(void) {
   char dir[] = "/tmp/chat-ctx-XXXXXX";
   CHECK(mkdtemp(dir) != NULL);
@@ -1224,6 +1295,9 @@ int main(void) {
   test_ctx_budget();
   test_ctx_preview();
   test_watermark_evict();
+  test_dump_dir();
+  test_dump_path();
+  test_dump_write();
   test_trace_dir();
   test_trace_path();
   test_trace_rec();
