@@ -95,7 +95,7 @@ Speed here is mostly about *not doing work*, not about doing it in C.
   written to `~/.chat/sessions/*.jsonl` (`$CHAT_TRACE_DIR`) so a session can be
   replayed.
 
-## Inspecting the request (`-v`, `/head`)
+## Inspecting the request (`-v`, `/head`, `/dump`)
 
 `chat -v` prints the exact prefix the model is sent — the model id, the
 provider pin, the system prompt and the opening exchange — followed by the tool
@@ -118,6 +118,17 @@ The dump is built from the same serializer as the wire request (`api.c`'s
 so what `-v` shows is byte-for-byte what would go on the wire — the check you
 want when the thing under the microscope is the exact system prompt, the tool
 definitions, or (once they land) the skills folded into the prefix.
+
+`/dump` is the whole-context sibling of `/head`: instead of printing the head
+to the agent output, where it is scrolled past or lost, it writes **every
+message and the tool catalog** as pretty JSON to a file that outlives the
+scrollback. The file lands in the phlaude config folder (`~/.config/phlaude`,
+or `$CHAT_DUMP_DIR`) named `<session id>-<UTC timestamp>.json`, so a dump can
+be told apart from its session and from dumps taken at other turns:
+
+```bash
+/dump     # [dumped 42 messages to ~/.config/phlaude/<id>-20260101T000000Z.json]
+```
 
 ## How context control works
 

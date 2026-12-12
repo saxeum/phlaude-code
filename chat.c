@@ -15,6 +15,7 @@
  *   src/backend.c  detect the wrapping Herdr: CLI, native app, or none
  *   tools/brave  web search helper the bash tool can call by name
  *   src/panes.c  experimental Herdr pane view (--panes)
+ *   src/dump.c   /dump: the whole context to a timestamped file
  *
  * Thinking is echoed live in grey italic; tool output is echoed as it is
  * produced; each turn ends with the footer reporting tokens, cache, cost,
@@ -48,6 +49,7 @@
 #include "src/herdr.h"
 #include "src/context.h"
 #include "src/ctx.h"
+#include "src/dump.h"
 #include "src/json.h"
 #include "src/panes.h"
 #include "src/session.h"
@@ -457,7 +459,8 @@ int main(int argc, char **argv) {
       fprintf(stdout,
               "usage: chat [-q] [prompt ...]\n"
               "\n"
-              "  no arguments   interactive session (/reset, /context, /exit)\n"
+              "  no arguments   interactive session (/reset, /context, /head,\n"
+              "                 /dump, /exit)\n"
               "  prompt ...     one-shot: run the turn and exit\n"
               "  -q, --quiet    hide the model's reasoning\n"
               "  -v, --dump     print the request head (system prompt, first\n"
@@ -478,9 +481,11 @@ int main(int argc, char **argv) {
               "it (default\n%d), so history stays append-only between compactions. "
               "Providers: $CHAT_PROVIDERS.\n"
               "/context shows the budget bar, the last request's cache and "
-              "cost, and a\nwhat-if for compacting now. Session traces go to "
-              "$CHAT_TRACE_DIR or\n~/.chat/sessions (one JSONL line per "
-              "request; empty $CHAT_TRACE_DIR disables).\n"
+              "cost, and a\nwhat-if for compacting now. /head prints the "
+              "request head; /dump writes the\nwhole context to "
+              "$CHAT_DUMP_DIR or ~/.config/phlaude/<session id>-<UTC>.json.\n"
+              "Session traces go to $CHAT_TRACE_DIR or\n~/.chat/sessions "
+              "(one JSONL line per request; empty $CHAT_TRACE_DIR disables).\n"
               "Commands run unsandboxed as you; output goes to "
               "%s/<pid>-<n>.log (kept, never pruned).\n"
               "AGENTS.md files for the working directory are folded into the\n"
@@ -681,8 +686,16 @@ int main(int argc, char **argv) {
         ewf(C_DIM, "[history cleared]\n");
         continue;
       }
-      if (!strcmp(line, "/head") || !strcmp(line, "/dump")) {
+      if (!strcmp(line, "/head")) {
         request_dump(g_msgs, g_nmsg, 3, stderr);
+        continue;
+      }
+      if (!strcmp(line, "/dump")) {
+        char path[4096];
+        if (dump_write(g_msgs, g_nmsg, path, sizeof path) == 0)
+          ewf(C_DIM, "[dumped %d messages to %s]\n", g_nmsg, path);
+        else
+          ewf(C_ERR, "[dump failed: no writable directory]\n");
         continue;
       }
       if (!strcmp(line, "/context")) {
