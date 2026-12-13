@@ -30,8 +30,10 @@ CHAT_MODEL_NAME      short label for the footer (defaults to the model id)
 Needs a C compiler, `libcurl`, `ncursesw` (terminfo only — the transcript is
 chat's own), and `pkg-config`.
 
+Bare `make` prints the target list; build with `make chat`.
+
 ```bash
-make            # build ./chat
+make chat       # build ./chat
 make native     # native CPU tuning, faster on this CPU family only
 make debug      # ASAN/UBSAN build as ./chat-debug
 ```
@@ -48,9 +50,37 @@ brew install curl pkg-config
 # Homebrew's curl is keg-only: without this its headers are not found and the
 # build silently falls back to Apple's older /usr/lib/libcurl.
 export PKG_CONFIG_PATH="$(brew --prefix curl)/lib/pkgconfig"
-make            # build ./chat
+make chat       # build ./chat
 make test       # unit suite
 ```
+
+## Releases
+
+Prebuilt binaries are attached to each [release](../../releases) by
+`.github/workflows/release.yml`, one tarball per target:
+
+| Target | Tarball |
+| ------ | ------- |
+| Linux x86-64  | `chat-<version>-linux-x86_64.tar.gz` |
+| Linux aarch64 | `chat-<version>-linux-aarch64.tar.gz` |
+| macOS arm64   | `chat-<version>-macos-arm64.tar.gz` |
+
+A push of a `v*` tag builds them: `git tag v0.1.0 && git push origin v0.1.0`.
+Each tarball unpacks to a directory holding `chat`, the `tools/brave` helper
+(`chat` finds it next to the binary), the README and the LICENSE, plus a
+`.sha256` beside the archive:
+
+```bash
+tar -xzf chat-0.1.0-linux-x86_64.tar.gz
+cd chat-0.1.0-linux-x86_64
+sha256sum -c ../chat-0.1.0-linux-x86_64.tar.gz.sha256   # or: shasum -a 256 -c
+./chat
+```
+
+The Linux binaries link `libcurl` and `libncurses` dynamically, so those must
+be installed (`apt install libcurl4 libncurses6`, or the distro equivalent).
+They are built on Ubuntu 22.04 to keep the glibc floor low. The macOS build
+targets Apple Silicon only.
 
 ## Usage
 
