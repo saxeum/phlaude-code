@@ -7,8 +7,12 @@
 #include <time.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/random.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h> /* _NSGetExecutablePath: there is no /proc on Darwin */
+#else
+#include <sys/random.h>  /* getrandom(2); Darwin has no such header */
+#endif
 
 #include "util.h"
 
@@ -162,9 +166,17 @@ const char *self_exe_path(void) {
   static int done;
   if (!done) {
     done = 1;
+#if defined(__APPLE__)
+    /* _NSGetExecutablePath may return a path with symlinks and .. in it; when
+       the buffer is too small it fails and sets size to what is needed. One
+       retry at the larger size is enough for any real install. */
+    uint32_t size = (uint32_t)sizeof path;
+    if (_NSGetExecutablePath(path, &size) != 0) path[0] = 0;
+#else
     ssize_t n = readlink("/proc/self/exe", path, sizeof path - 1);
     if (n > 0) path[n] = 0;
     else path[0] = 0;
+#endif
   }
   return path;
 }

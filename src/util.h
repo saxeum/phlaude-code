@@ -30,8 +30,9 @@ void die(const char *fmt, ...);
    /dev/urandom). Returns 0 on success, -1 if no source is available. */
 int rand_bytes(void *buf, size_t n);
 
-/* Absolute path to this process's own executable (resolve /proc/self/exe
-   once), or "" when it cannot be determined. Static; do not free. */
+/* Absolute path to this process's own executable (resolve /proc/self/exe or
+   _NSGetExecutablePath once), or "" when it cannot be determined. Static; do
+   not free. */
 const char *self_exe_path(void);
 
 /* 1 when `name` is found as an executable file on $PATH. */

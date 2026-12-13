@@ -16,6 +16,12 @@
 #include "tty.h"
 #include "ui.h"
 
+/* Linux keeps large-file support in an open() flag; Darwin has no such flag
+   and no 32-bit file offsets to widen, so the portable value is 0 there. */
+#ifndef O_LARGEFILE
+#define O_LARGEFILE 0
+#endif
+
 /* Upper bound on what one command may put into the conversation. */
 #define MAX_PART (200 * 1024)  /* bytes per head/tail segment */
 #define MAX_RESULT (16 * 1024) /* bytes of tool output kept in one message;

@@ -199,12 +199,11 @@ static int run_tool_turn(Msg *m) {
    calls bash, it just runs `brave "query"`. tools/brave ships next to the
    binary; find that directory so the child shells inherit it on PATH. */
 static char *helper_dir(void) {
-  /* Room for the longest suffix we append, so the compiler can see the
-     snprintf below cannot truncate. */
+  /* self_exe_path() resolves /proc/self/exe on Linux and
+     _NSGetExecutablePath() on Darwin, so this stays one code path. */
   char exe[PATH_MAX - 16];
-  ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-  if (n <= 0) return NULL;
-  exe[n] = 0;
+  snprintf(exe, sizeof exe, "%s", self_exe_path());
+  if (!exe[0]) return NULL;
   char *slash = strrchr(exe, '/');
   if (!slash) return NULL;
   *slash = 0;
