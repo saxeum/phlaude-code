@@ -10,6 +10,7 @@
 #include "dump.h"
 #include "api.h"
 #include "session.h"
+#include "util.h"
 
 const char *dump_dir(void) {
   const char *e = getenv("CHAT_DUMP_DIR");
@@ -29,19 +30,6 @@ void dump_path(char *out, size_t cap, const char *dir, const char *id,
   gmtime_r(&t, &tm);
   strftime(stamp, sizeof stamp, "%Y%m%dT%H%M%SZ", &tm);
   snprintf(out, cap, "%s/%s-%s.json", dir, id, stamp);
-}
-
-/* mkdir -p, ignoring EEXIST. */
-static void mkdir_p(const char *path) {
-  char tmp[4096];
-  snprintf(tmp, sizeof tmp, "%s", path);
-  for (char *p = tmp + 1; *p; p++) {
-    if (*p != '/') continue;
-    *p = 0;
-    mkdir(tmp, 0700);
-    *p = '/';
-  }
-  mkdir(tmp, 0700);
 }
 
 int dump_write(const Msg *msgs, int nmsgs, char *out, size_t cap) {

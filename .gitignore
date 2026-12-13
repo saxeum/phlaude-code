@@ -7,3 +7,4 @@ core.*
 chat-asan
 tests/test-asan
 tests/pty_history
+review.md

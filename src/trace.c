@@ -9,6 +9,7 @@
 
 #include "json.h"
 #include "trace.h"
+#include "util.h"
 
 const char *trace_dir(void) {
   static char path[4096];
@@ -26,19 +27,6 @@ const char *trace_dir(void) {
 
 void trace_path(buf *out, const char *dir, long pid, long epoch) {
   buf_addf(out, "%s/%ld-%ld.jsonl", dir, pid, epoch);
-}
-
-/* mkdir -p: walk the path making each component, ignoring EEXIST. */
-static void mkdir_p(const char *path) {
-  char tmp[4096];
-  snprintf(tmp, sizeof tmp, "%s", path);
-  for (char *p = tmp + 1; *p; p++) {
-    if (*p != '/') continue;
-    *p = 0;
-    mkdir(tmp, 0700);
-    *p = '/';
-  }
-  mkdir(tmp, 0700);
 }
 
 /* One field of a record, as `"name":value`. Strings are escaped; numbers are

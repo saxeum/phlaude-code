@@ -253,7 +253,12 @@ The report rides whichever Herdr wraps us (see `src/backend.c`):
 
 It is best effort: outside Herdr it is a no-op, and a failed report is
 ignored. `session_open()` mints a session id per run (CSPRNG, 32 hex chars)
-and records it under `~/.chat/sessions/` so the resume command can reopen it.
+and records it under `~/.chat/sessions/<id>/` so the resume command can reopen
+it. Each session owns a folder holding `session.json` (id, start time, cwd)
+and `transcript.md` — the turn-by-turn markdown log of the exchange. After
+each turn the log is re-rendered to `transcript.pdf` beside it with the
+`md2pdf.sh` helper when one is on `PATH` (or at `~/.local/bin/md2pdf.sh`); with
+no helper the markdown simply stands.
 `--no-agent` turns the reporting off; a Herdr restart resumes the pane by
 running `phlaude --resume <id>` (the CLI needs `phlaude` on `PATH`, the app accepts
 this executable's absolute path).
@@ -388,7 +393,8 @@ make test-pty   # drive the real binary on a pty (Up/Down history, caret)
 | `src/herdr.c` | the `herdr` tool: split cmd into argv, execvp the backend |
 | `src/backend.c` | which Herdr wraps us: CLI, native desktop app, or none |
 | `src/agent.c` | self-report to Herdr: OSC 7501/7577, or `herdr pane report-agent` |
-| `src/session.c` | the session id: mint, validate, persist under `~/.chat/sessions` |
+| `src/session.c` | the session id: mint, validate, persist under `~/.chat/sessions/<id>/` |
+| `src/sessionlog.c` | the session's `transcript.md` and `transcript.pdf`: a markdown section per turn, re-rendered each turn |
 | `src/sha256.c` | SHA-256, for the OSC 7577 resume-report MAC |
 | `src/ctx.c` | context eviction under a token budget |
 | `src/ui.c`, `src/tty.c` | footer, prompt, history, line editor, styling |

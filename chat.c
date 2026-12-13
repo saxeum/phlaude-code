@@ -53,6 +53,7 @@
 #include "src/json.h"
 #include "src/panes.h"
 #include "src/session.h"
+#include "src/sessionlog.h"
 #include "src/trace.h"
 #include "src/tty.h"
 #include "src/ui.h"
@@ -258,6 +259,21 @@ static int count_turns(const Msg *msgs, int n) {
   for (int i = 0; i < n; i++)
     if (!strcmp(msgs[i].role, "user")) t++;
   return t;
+}
+
+/* Append this turn's final assistant message to the session's markdown
+   transcript. The last assistant message in the history is the answer the
+   user saw, whatever tool calls preceded it. Best effort: a write failure
+   must not disturb the turn. */
+static void log_turn(const char *user) {
+  const Msg *last = NULL;
+  for (int i = 0; i < g_nmsg; i++)
+    if (!strcmp(g_msgs[i].role, "assistant")) last = &g_msgs[i];
+  if (last) sessionlog_turn(g_turn, user, last);
+  /* Re-render the markdown transcript to a PDF beside it, so the session
+     folder keeps a readable copy. Synchronous (pandoc is not quick) and best
+     effort: with no md2pdf helper, or a failed render, the markdown stands. */
+  sessionlog_render_pdf();
 }
 
 /* Run one user turn to completion. 0 ok, -1 error, -2 interrupted. */
@@ -637,6 +653,7 @@ int main(int argc, char **argv) {
     tty_cooked();
     g_foot.cancelled = rc == -2;
     footer_put(&g_foot);
+    log_turn(g_msgs[1].content); /* message 1 is the one-shot prompt */
     if (!no_agent) agent_done();
     rc = rc == -2 ? 130 : (rc ? 1 : 0);
   } else {
@@ -707,12 +724,19 @@ int main(int argc, char **argv) {
 
       Msg *m = push_msg("user");
       m->content = xstrdup(line);
+      /* agent_turn() pushes the assistant and tool messages, and push_msg()
+         reallocs g_msgs when it grows: `m` (and with it m->content) does not
+         survive the turn. Keep the prompt in its own allocation, taken before
+         the turn, so log_turn() never reads a freed message. */
+      char *user = xstrdup(line);
       g_turn++;
       g_cancel = 0;
       tty_cbreak();
       int tres = agent_turn(&g_foot);
       tty_cooked();
       g_foot.cancelled = tres == -2;
+      log_turn(user);
+      free(user);
       if (tres == -1) rc = 1;
       if (!g_ui) footer_put(&g_foot);
     }
