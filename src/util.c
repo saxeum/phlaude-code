@@ -19,7 +19,7 @@
 void die(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  fputs("chat: ", stderr);
+  fputs("phlaude: ", stderr);
   vfprintf(stderr, fmt, ap);
   fputc('\n', stderr);
   va_end(ap);

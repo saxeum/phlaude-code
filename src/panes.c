@@ -168,9 +168,9 @@ static int in_herdr(void) {
 int panes_init(void) {
   if (!in_herdr()) return 0;
 
-  snprintf(g_fifo_think, sizeof g_fifo_think, "/tmp/chat-panes-%d.think",
+  snprintf(g_fifo_think, sizeof g_fifo_think, "/tmp/phlaude-panes-%d.think",
            (int)getpid());
-  snprintf(g_fifo_tool, sizeof g_fifo_tool, "/tmp/chat-panes-%d.tool",
+  snprintf(g_fifo_tool, sizeof g_fifo_tool, "/tmp/phlaude-panes-%d.tool",
            (int)getpid());
   unlink(g_fifo_think); /* a fifo left by a pid-reused crash must not linger */
   unlink(g_fifo_tool);
@@ -200,8 +200,8 @@ int panes_init(void) {
     return 0;
   }
 
-  rename_pane(g_pane_top, "chat: reasoning");
-  rename_pane(g_pane_bottom, "chat: tool");
+  rename_pane(g_pane_top, "phlaude: reasoning");
+  rename_pane(g_pane_bottom, "phlaude: tool");
   run_cat(g_pane_top, g_fifo_think);
   run_cat(g_pane_bottom, g_fifo_tool);
   g_think_fd = open_write(g_fifo_think);

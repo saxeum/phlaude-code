@@ -187,11 +187,11 @@ static void cli_report(const char *state, const char *message) {
 }
 
 /* The CLI requires the resume command's first word to be a bare name on PATH
-   (no "/"), so it can only be expressed when `chat` is actually installed.
+   (no "/"), so it can only be expressed when `phlaude` is actually installed.
    The native app also accepts an absolute path, so there we use our own. */
 static const char *resume_program(Backend b) {
   if (b == BK_NATIVE) return self_exe_path();
-  return on_path("chat") ? "chat" : NULL;
+  return on_path("phlaude") ? "phlaude" : NULL;
 }
 
 static void cli_resume(void) {

@@ -4,7 +4,7 @@ A CLI chat agent in C. One model via OpenRouter, the `bash` tool plus a
 `herdr` tool for driving a Herdr session, streaming SSE, an evicting context
 window, and a keyboard-first terminal UI.
 
-`chat` is small on purpose: one transcript, two tools (`bash`, and `herdr`
+`phlaude` is small on purpose: one transcript, two tools (`bash`, and `herdr`
 when a Herdr wraps it), no permission checks.
 Commands the model sends run immediately as you, so treat it as a sharp knife.
 
@@ -23,19 +23,19 @@ CHAT_MODEL           OpenRouter model id to use
 CHAT_MODEL_NAME      short label for the footer (defaults to the model id)
 ```
 
-`tools/brave` shells out to Brave Search; `chat` finds it on `PATH`.
+`tools/brave` shells out to Brave Search; `phlaude` finds it on `PATH`.
 
 ## Build
 
 Needs a C compiler, `libcurl`, `ncursesw` (terminfo only — the transcript is
 chat's own), and `pkg-config`.
 
-Bare `make` prints the target list; build with `make chat`.
+Bare `make` prints the target list; build with `make phlaude`.
 
 ```bash
-make chat       # build ./chat
+make phlaude    # build ./phlaude
 make native     # native CPU tuning, faster on this CPU family only
-make debug      # ASAN/UBSAN build as ./chat-debug
+make debug      # ASAN/UBSAN build as ./phlaude-debug
 ```
 
 ### macOS (Apple Silicon)
@@ -50,7 +50,7 @@ brew install curl pkg-config
 # Homebrew's curl is keg-only: without this its headers are not found and the
 # build silently falls back to Apple's older /usr/lib/libcurl.
 export PKG_CONFIG_PATH="$(brew --prefix curl)/lib/pkgconfig"
-make chat       # build ./chat
+make phlaude    # build ./phlaude
 make test       # unit suite
 ```
 
@@ -61,23 +61,23 @@ Prebuilt binaries are attached to each [release](../../releases) by
 
 | Target | Tarball |
 | ------ | ------- |
-| Linux x86-64  | `chat-<version>-linux-x86_64.tar.gz` |
-| Linux aarch64 | `chat-<version>-linux-aarch64.tar.gz` |
-| macOS arm64   | `chat-<version>-macos-arm64.tar.gz` |
+| Linux x86-64  | `phlaude-<version>-linux-x86_64.tar.gz` |
+| Linux aarch64 | `phlaude-<version>-linux-aarch64.tar.gz` |
+| macOS arm64   | `phlaude-<version>-macos-arm64.tar.gz` |
 
 A tag push builds them: `git tag v0.1.0 && git push origin v0.1.0` (any tag
 name works, e.g. `alpha`). To (re)build a release whose assets are missing —
 say a tag pushed before this workflow existed — run the **release** workflow
 from the Actions tab with the tag as input; existing assets are replaced.
-Each tarball unpacks to a directory holding `chat`, the `tools/brave` helper
-(`chat` finds it next to the binary), the README and the LICENSE, plus a
+Each tarball unpacks to a directory holding `phlaude`, the `tools/brave` helper
+(`phlaude` finds it next to the binary), the README and the LICENSE, plus a
 `.sha256` beside the archive:
 
 ```bash
-tar -xzf chat-0.1.0-linux-x86_64.tar.gz
-cd chat-0.1.0-linux-x86_64
-sha256sum -c ../chat-0.1.0-linux-x86_64.tar.gz.sha256   # or: shasum -a 256 -c
-./chat
+tar -xzf phlaude-0.1.0-linux-x86_64.tar.gz
+cd phlaude-0.1.0-linux-x86_64
+sha256sum -c ../phlaude-0.1.0-linux-x86_64.tar.gz.sha256   # or: shasum -a 256 -c
+./phlaude
 ```
 
 The Linux binaries link `libcurl` and `libncurses` dynamically, so those must
@@ -88,11 +88,11 @@ targets Apple Silicon only.
 ## Usage
 
 ```bash
-chat                     # interactive session
-chat "summarise src/ui.c"   # one-shot
-chat -- -h               # pass "-h" to the model, not the CLI
+phlaude                     # interactive session
+phlaude "summarise src/ui.c"   # one-shot
+phlaude -- -h               # pass "-h" to the model, not the CLI
 
-CHAT_MODEL=anthropic/claude-3.5 chat   # run a different model
+CHAT_MODEL=anthropic/claude-3.5 phlaude   # run a different model
 ```
 
 `CHAT_MODEL` picks any OpenRouter model id. The provider pin (below) targets a
@@ -119,13 +119,13 @@ working — streaming or running a tool — resting on a dim dot when idle.
 Speed here is mostly about *not doing work*, not about doing it in C.
 
 - **The prompt is append-only, so the cache always hits.** Every turn re-sends
-  the whole message array, but chat never rewrites a message it has already
+  the whole message array, but phlaude never rewrites a message it has already
   sent — history only grows at the end (see [context control](#how-context-control-works)).
   A byte-identical prefix is exactly what a prompt cache keys on, so the provider
   re-uses the computation instead of re-reading the conversation.
 - **The upstream provider is pinned.** OpenRouter serves a model from many
   backends, and prompt caching is *per backend* — auto-routing sends two
-  identical requests to two machines, so both miss. chat sends a
+  identical requests to two machines, so both miss. phlaude sends a
   `provider.order` (default `Together,BaseTen,CoreWeave,DeepInfra`,
   overridable with `$CHAT_PROVIDERS`) and the same backend handles the prefix
   every time. Measured hit rate climbs 36 → 62 → 73 → 79 → 82% over five turns
@@ -146,14 +146,14 @@ Speed here is mostly about *not doing work*, not about doing it in C.
 
 ## Inspecting the request (`-v`, `/head`, `/dump`)
 
-`chat -v` prints the exact prefix the model is sent — the model id, the
+`phlaude -v` prints the exact prefix the model is sent — the model id, the
 provider pin, the system prompt and the opening exchange — followed by the tool
 schema, then exits without sending anything or needing a key. It is
 pretty-printed JSON, so it pipes straight to `jq`:
 
 ```bash
-chat -v | jq -r '.messages[0].content'      # the system prompt alone
-chat -v -n 5 | less                          # cap the messages shown (default 3)
+phlaude -v | jq -r '.messages[0].content'      # the system prompt alone
+phlaude -v -n 5 | less                          # cap the messages shown (default 3)
 ```
 
 `/head` prints the same thing from inside a session, when the GET to the head
@@ -186,7 +186,7 @@ never edits a message — it drops **whole turns from the oldest end**.
 
 - **Budget, in tokens.** `CTX_BUDGET_TOKENS` defaults to 128k
   (the model window minus room for the reply). Override with
-  `$CHAT_CTX_TOKENS`. After each response, chat reads the real
+  `$CHAT_CTX_TOKENS`. After each response, phlaude reads the real
   `prompt_tokens` the provider billed and trims if it is over.
 - **Watermark, so it doesn't thrash.** Trimming to exactly the ceiling would
   re-enter eviction on the very next turn. Instead it evicts down to a
@@ -211,7 +211,7 @@ hit and cost, and a what-if for compacting now. `/reset` clears history.
 
 ## Project instructions (`AGENTS.md`)
 
-At startup chat folds the `AGENTS.md` files that apply to the working
+At startup phlaude folds the `AGENTS.md` files that apply to the working
 directory into the pinned system prompt, the way other coding agents do, so
 repo conventions do not have to be repeated in every prompt.
 
@@ -235,7 +235,7 @@ The discovery and budget logic live in `src/context.c`, covered by
 
 ## Reporting to Herdr as an agent
 
-Inside a Herdr pane, `chat` reports itself as an agent named `phlaude`, so it
+Inside a Herdr pane, `phlaude` reports itself as an agent named `phlaude`, so it
 shows up in `herdr agent list` and the Agent sidebar with an `idle` /
 `working` / `blocked` state, and comes back in the same pane (same session)
 after a Herdr server restart.
@@ -253,12 +253,12 @@ It is best effort: outside Herdr it is a no-op, and a failed report is
 ignored. `session_open()` mints a session id per run (CSPRNG, 32 hex chars)
 and records it under `~/.chat/sessions/` so the resume command can reopen it.
 `--no-agent` turns the reporting off; a Herdr restart resumes the pane by
-running `chat --resume <id>` (the CLI needs `chat` on `PATH`, the app accepts
+running `phlaude --resume <id>` (the CLI needs `phlaude` on `PATH`, the app accepts
 this executable's absolute path).
 
 ## The herdr tool
 
-`chat` advertises two tools, not one. Alongside `bash` there is `herdr`, a thin
+`phlaude` advertises two tools, not one. Alongside `bash` there is `herdr`, a thin
 front end to [Herdr](https://github.com/herdrdev/herdr) for driving panes,
 terminals and agents in a running session.
 
@@ -303,7 +303,7 @@ the log, head/tail cap, ESC interrupt and `async_after_ms` backgrounding behave
 identically.
 
 The tool is advertised only when a Herdr actually wraps the agent
-(`backend() != BK_NONE`); run standalone, `chat` shows just `bash`. When
+(`backend() != BK_NONE`); run standalone, `phlaude` shows just `bash`. When
 `execvp` cannot find the program, the tool simply returns an error to the
 model.
 
@@ -346,13 +346,13 @@ Off unless asked for, and a no-op outside [Herdr](https://github.com/herdrdev/he
   `^C` cancels — all the same editor as the non-pane prompt, so the pane view is
   not a special case.
 - **It's just a FIFO and `cat`.** No terminal gymnastics. Each side pane runs
-  `/bin/cat` on a FIFO that `chat` writes (the absolute path dodges a shadowing
+  `/bin/cat` on a FIFO that `phlaude` writes (the absolute path dodges a shadowing
   `cat` alias). Kept honest by `make test-pty`, which drives the real binary on a
   pty and fails if history or the caret regress.
 
 ### How it works
 
-Each pane runs a shell `cat` reading a FIFO; `chat` holds the write end.
+Each pane runs a shell `cat` reading a FIFO; `phlaude` holds the write end.
 
 - Reasoning is decoded in `api.c` (`show_reasoning`) and written to the top pane
   instead of being drawn inline.
@@ -360,11 +360,11 @@ Each pane runs a shell `cat` reading a FIFO; `chat` holds the write end.
   `bash.c` (`echo_filtered`), replacing the terminal echo.
 - The split is made from the *original* pane id (`herdr pane split --pane <id>`,
   which leaves focus in the conversation pane); the panes are labelled
-  `chat: reasoning` and `chat: tool` so a stray one is identifiable.
+  `phlaude: reasoning` and `phlaude: tool` so a stray one is identifiable.
 - Teardown (an `atexit` handler, `panes_close`) closes both FIFO write ends
   **before** closing the panes, so the `cat`s see EOF and exit and a pane whose
   reader is mid-`close` cannot leak past its window. Stale FIFOs live in
-  `/tmp/chat-panes-<pid>.<think|tool>`.
+  `/tmp/phlaude-panes-<pid>.<think|tool>`.
 
 `PANES.md` has the full design notes.
 

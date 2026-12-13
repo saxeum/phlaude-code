@@ -456,7 +456,7 @@ int main(int argc, char **argv) {
     const char *a = argv[i];
     if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
       fprintf(stdout,
-              "usage: chat [-q] [prompt ...]\n"
+              "usage: phlaude [-q] [prompt ...]\n"
               "\n"
               "  no arguments   interactive session (/reset, /context, /head,\n"
               "                 /dump, /exit)\n"

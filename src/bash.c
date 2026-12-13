@@ -243,7 +243,7 @@ int run_program(char *const argv[], int argv_is_bash, long async_ms,
   int logfd = open(logpath, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC | O_LARGEFILE,
                    0600);
   if (logfd < 0) {
-    buf_addf(out, "[chat: cannot create log %s: %s]\n", logpath, strerror(errno));
+    buf_addf(out, "[phlaude: cannot create log %s: %s]\n", logpath, strerror(errno));
     return 0;
   }
   reap_background();
@@ -263,7 +263,7 @@ int run_program(char *const argv[], int argv_is_bash, long async_ms,
   }
   close(logfd);
   if (pid < 0) {
-    buf_addf(out, "[chat: fork failed: %s]\n", strerror(errno));
+    buf_addf(out, "[phlaude: fork failed: %s]\n", strerror(errno));
     return 0;
   }
   setpgid(pid, pid); /* also here: ESC can arrive before the child runs */

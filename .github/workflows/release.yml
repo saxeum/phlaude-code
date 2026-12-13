@@ -61,7 +61,7 @@ jobs:
       # Bare `make` prints the target list, so name the build target. Run the
       # unit suite first: never publish a tarball whose tests did not pass.
       - name: Build
-        run: make chat
+        run: make phlaude
       - name: Test
         run: make test
 
@@ -69,13 +69,13 @@ jobs:
         run: |
           set -eu
           ver="${TAG#v}"
-          stage="chat-$ver-${{ matrix.target }}"
+          stage="phlaude-$ver-${{ matrix.target }}"
           mkdir -p "$stage/tools"
-          cp chat "$stage/chat"
-          # chat finds tools/brave next to the binary (helper_dir()); ship it or
+          cp phlaude "$stage/phlaude"
+          # phlaude finds tools/brave next to the binary (helper_dir()); ship it or
           # web search silently disables.
           cp tools/brave "$stage/tools/brave"
-          chmod +x "$stage/chat" "$stage/tools/brave"
+          chmod +x "$stage/phlaude" "$stage/tools/brave"
           cp README.md LICENSE "$stage/"
           tar -czf "$stage.tar.gz" "$stage"
           case "${{ runner.os }}" in
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}
-          path: chat-*.tar.gz*
+          path: phlaude-*.tar.gz*
           if-no-files-found: error
 
   # Gather every job's artifact and attach them to one release.
