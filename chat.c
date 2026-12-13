@@ -720,13 +720,19 @@ int main(int argc, char **argv) {
 
       Msg *m = push_msg("user");
       m->content = xstrdup(line);
+      /* agent_turn() pushes the assistant and tool messages, and push_msg()
+         reallocs g_msgs when it grows: `m` (and with it m->content) does not
+         survive the turn. Keep the prompt in its own allocation, taken before
+         the turn, so log_turn() never reads a freed message. */
+      char *user = xstrdup(line);
       g_turn++;
       g_cancel = 0;
       tty_cbreak();
       int tres = agent_turn(&g_foot);
       tty_cooked();
       g_foot.cancelled = tres == -2;
-      log_turn(m->content);
+      log_turn(user);
+      free(user);
       if (tres == -1) rc = 1;
       if (!g_ui) footer_put(&g_foot);
     }
