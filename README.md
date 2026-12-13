@@ -32,8 +32,24 @@ chat's own), and `pkg-config`.
 
 ```bash
 make            # build ./chat
-make native     # -march=native, faster on this CPU family only
+make native     # native CPU tuning, faster on this CPU family only
 make debug      # ASAN/UBSAN build as ./chat-debug
+```
+
+### macOS (Apple Silicon)
+
+Builds on arm64 with the Xcode command-line tools and Homebrew's curl. The
+Makefile picks the Darwin-specific libraries itself (terminfo is in `-lncurses`
+rather than `-ltinfo`, `forkpty` is in libSystem so the pty test drops
+`-lutil`, and `make native` uses `-mcpu=native` under Apple clang).
+
+```bash
+brew install curl pkg-config
+# Homebrew's curl is keg-only: without this its headers are not found and the
+# build silently falls back to Apple's older /usr/lib/libcurl.
+export PKG_CONFIG_PATH="$(brew --prefix curl)/lib/pkgconfig"
+make            # build ./chat
+make test       # unit suite
 ```
 
 ## Usage
