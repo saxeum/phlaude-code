@@ -1090,6 +1090,7 @@ static void test_session(void) {
   setenv("CHAT_TRACE_DIR", "/tmp/chat-sess-test", 1);
   session_open("0123456789abcdef0123456789abcdef");
   CHECK_STR(session_id(), "0123456789abcdef0123456789abcdef");
+  CHECK_STR(session_tag(), "01234567"); /* the footer's 8-hex prefix */
   CHECK(session_restored() == 1);
   session_path(path, sizeof path, session_dir(), session_id());
   FILE *f = fopen(path, "r");
@@ -1105,6 +1106,7 @@ static void test_session(void) {
   /* a malformed id is refused: a fresh 32-hex id is minted */
   session_open("not-a-uuid");
   CHECK(strlen(session_id()) == 32);
+  CHECK(strlen(session_tag()) == 8); /* a moulded id still yields a tag */
   CHECK(session_restored() == 0);
   session_path(path, sizeof path, session_dir(), session_id());
   remove(path);

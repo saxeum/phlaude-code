@@ -11,6 +11,7 @@
 #include "caps.h"
 #include "ctx.h"
 #include "git.h"
+#include "session.h"
 #include "tty.h"
 #include "ui.h"
 #include "util.h"
@@ -307,8 +308,21 @@ static void ctx_bar(buf *b, long ctx) {
   buf_addf(b, " %ld/%ld", ctx, budget);
 }
 
+/* The session id's short tag, trailing footer line 1 to the right of the git
+   bits: eight hex characters, dim, so it is easy to ignore until you need to
+   know which session a pane or a Herdr restore is attached to. Returns its
+   column count so line 1 can reserve room for it and keep it on screen. */
+static size_t session_tag_str(buf *b) {
+  const char *tag = session_tag();
+  buf_adds(b, " ");
+  buf_adds(b, C_DIM);
+  buf_adds(b, tag);
+  buf_adds(b, C_RST);
+  return 1 + strlen(tag); /* the leading space plus the tag */
+}
+
 static void footer_text(buf *b, const FooterStats *fs) {
-  /* line 1: working directory, then the repo state */
+  /* line 1: working directory, then the repo state, then the session tag */
   int width = term_width();
   buf git = {0};
   git_render(&git, &g_git);
@@ -319,9 +333,15 @@ static void footer_text(buf *b, const FooterStats *fs) {
     draw_spinner(b, g_busy);
     room -= 2;
   }
+  /* Reserve room for the session tag on the right, so a long cwd is trimmed
+     before it can shove the tag off the line. */
+  size_t scols = 1 + strlen(session_tag());
+  if (scols < room) room -= scols; else room = 0;
   cwd_str(b, gcols < room ? room - gcols : 0);
   if (git.n) buf_add(b, git.p, git.n);
   buf_free(&git);
+  /* To the right of the cwd/git bits: the session tag. */
+  session_tag_str(b);
   if (g_ui) cap_el(b);
   buf_addc(b, '\n');
 
