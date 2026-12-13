@@ -112,7 +112,9 @@ upstreams that serve it (or to empty for OpenRouter's auto-routing).
 ESC interrupts a turn and returns to the prompt; Up/Down walk earlier queries.
 Each turn ends with a footer reporting tokens, cache hit rate, cost, context and
 speed. A spinner leads the footer's folder line and lights while a turn is
-working — streaming or running a tool — resting on a dim dot when idle.
+working — streaming or running a tool — resting on a dim dot when idle. The
+same line ends with the session's short tag (the id's first 8 hex), so a pane
+can be matched to the session it is attached to at a glance.
 
 ## Why it's fast
 

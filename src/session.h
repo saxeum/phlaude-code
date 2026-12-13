@@ -30,6 +30,10 @@ void session_open(const char *want);
 /* The active session id ("" before session_open). */
 const char *session_id(void);
 
+/* The id's first 8 hex characters, for the footer: enough to tell one session
+   from another without spending 32 columns on it. "" before session_open. */
+const char *session_tag(void);
+
 /* 1 when session_open reused an id supplied by the user rather than minting. */
 int session_restored(void);
 

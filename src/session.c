@@ -12,6 +12,7 @@
 #include "util.h"
 
 static char g_id[33]; /* 32 hex + NUL */
+static char g_tag[9]; /* the id's 8-hex footer tag + NUL */
 static int g_restored;
 
 const char *session_dir(void) {
@@ -112,4 +113,12 @@ void session_open(const char *want) {
 }
 
 const char *session_id(void) { return g_id; }
+
+/* The leading 8 hex of the id. Filled per call so the caller need not know its
+   length; g_id is validated hex, so this is always 8 chars or empty. */
+const char *session_tag(void) {
+  snprintf(g_tag, sizeof g_tag, "%.8s", g_id);
+  return g_tag;
+}
+
 int session_restored(void) { return g_restored; }
