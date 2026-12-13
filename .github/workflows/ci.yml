@@ -43,7 +43,7 @@ jobs:
           echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig" >> "$GITHUB_ENV"
 
       - name: Build
-        run: make
+        run: make phlaude
 
       # Apple's clang has no LeakSanitizer, so the target drops detect_leaks
       # on macOS; ASAN/UBSAN checks still run.

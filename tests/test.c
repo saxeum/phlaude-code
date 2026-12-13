@@ -1065,18 +1065,18 @@ static void test_agent_osc_status(void) {
 static void test_agent_osc_resume(void) {
   buf o = {0};
   /* no token: the report is refused, nothing is written */
-  CHECK(agent_osc_resume(&o, "/usr/bin/chat", "abc", NULL, 1, 2) == -1);
+  CHECK(agent_osc_resume(&o, "/usr/bin/phlaude", "abc", NULL, 1, 2) == -1);
   CHECK(agent_osc_resume(&o, "/usr/bin/chat", "abc", "", 1, 2) == -1);
   CHECK(agent_osc_resume(&o, "", "abc", "tok", 1, 2) == -1);
   /* a built report ends with a 64-hex mac and carries the three argv fields */
   o.n = 0; if (o.p) o.p[0] = 0;
-  int rc = agent_osc_resume(&o, "chat", "abcdef", "token123", 42, 1000);
+  int rc = agent_osc_resume(&o, "phlaude", "abcdef", "token123", 42, 1000);
   CHECK(rc == 0);
   CHECK(strncmp(o.p, "\033]7577;pid=42:time=1000:argv=", 29) == 0);
   CHECK(strstr(o.p, "\033\\") != NULL);
   CHECK(strstr(o.p, ":mac=") != NULL);
-  /* base64("chat"), base64("--resume"), base64("abcdef") */
-  CHECK(strstr(o.p, "Y2hhdA==,LS1yZXN1bWU=,YWJjZGVm") != NULL);
+  /* base64("phlaude"), base64("--resume"), base64("abcdef") */
+  CHECK(strstr(o.p, "cGhsYXVkZQ==,LS1yZXN1bWU=,YWJjZGVm") != NULL);
   buf_free(&o);
 }
 

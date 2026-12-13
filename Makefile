@@ -43,7 +43,7 @@ OBJ := $(SRC:.c=.o)
 DEPS := -MMD -MP
 
 # Incremental: one object per module, so an edit rebuilds only its own file.
-chat: $(OBJ) ## build the incremental chat binary (default build)
+phlaude: $(OBJ) ## build the incremental phlaude binary (default build)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
 
 %.o: %.c
@@ -52,11 +52,11 @@ chat: $(OBJ) ## build the incremental chat binary (default build)
 # One-shot builds for the two variants where per-object caching does not matter.
 # -march=native: faster, but the binary only runs on this CPU family.
 native: $(SRC) ## one-shot native-CPU build (this CPU family only)
-	$(CC) $(CFLAGS) $(NATIVE_FLAG) $(CPPFLAGS) -o chat $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) $(NATIVE_FLAG) $(CPPFLAGS) -o phlaude $(SRC) $(LDLIBS)
 
-debug: $(SRC) ## one-shot ASAN/UBSAN build (chat-debug)
+debug: $(SRC) ## one-shot ASAN/UBSAN build (phlaude-debug)
 	$(CC) -g -O1 -fsanitize=address,undefined -Wall -Wextra \
-	  -Wno-unused-parameter $(CPPFLAGS) -o chat-debug $(SRC) $(LDLIBS)
+	  -Wno-unused-parameter $(CPPFLAGS) -o phlaude-debug $(SRC) $(LDLIBS)
 
 test: tests/test.c $(filter-out chat.o,$(OBJ)) ## build and run the unit suite
 	$(CC) -O1 -g -w $(CPPFLAGS) -o tests/test tests/test.c \
@@ -74,15 +74,15 @@ test-asan: tests/test.c ## run the unit suite under ASAN/UBSAN
 
 # End-to-end: drive the real binary on a pty and prove Up/Down recall the
 # prompt history in the pane view. Needs forkpty (-lutil on Linux, nothing on
-# macOS) and the chat binary built; kept out of tests/test.c, which is
+# macOS) and the phlaude binary built; kept out of tests/test.c, which is
 # unit-only by contract.
-test-pty: chat tests/pty_history.c ## end-to-end pty history test
+test-pty: phlaude tests/pty_history.c ## end-to-end pty history test
 	$(CC) -O1 -g -Wall -Wextra -o tests/pty_history tests/pty_history.c $(PTYLIBS)
 	./tests/pty_history
 
 clean: ## remove build artifacts
-	rm -f chat chat-debug tests/test tests/test-asan tests/pty_history *.o src/*.o *.d src/*.d tests/*.d
+	rm -f phlaude phlaude-debug tests/test tests/test-asan tests/pty_history *.o src/*.o *.d src/*.d tests/*.d
 
 -include $(OBJ:.o=.d)
 
-.PHONY: help native debug test test-asan test-pty clean
+.PHONY: phlaude help native debug test test-asan test-pty clean

@@ -1,5 +1,5 @@
-chat
-chat-debug
+phlaude
+phlaude-debug
 tests/test
 *.o
 *.d

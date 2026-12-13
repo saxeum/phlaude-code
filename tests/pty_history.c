@@ -1,5 +1,5 @@
 /* pty_history.c -- an end-to-end check that Up/Down walk the prompt history
-   in the real `chat` binary, pane view included. `make test-pty` builds and
+   in the real `phlaude` binary, pane view included. `make test-pty` builds and
    runs it; it is kept out of tests/test.c, which promises unit-only tests
    (no terminal, no fork).
 
@@ -30,7 +30,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BIN "chat"
+#define BIN "phlaude"
 #define ARROW_UP "\033[A"
 #define ARROW_DOWN "\033[B"
 #define ARROW_LEFT "\033[D"
@@ -284,7 +284,7 @@ static int navigates(const char *keys, const char *want, const char *stubdir,
 }
 
 int main(void) {
-  char stubdir[] = "/tmp/chat-pty-stub-XXXXXX";
+  char stubdir[] = "/tmp/phlaude-pty-stub-XXXXXX";
   if (!mkdtemp(stubdir) || write_stub(stubdir) < 0) {
     perror("stub");
     return 1;
