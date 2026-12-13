@@ -270,6 +270,10 @@ static void log_turn(const char *user) {
   for (int i = 0; i < g_nmsg; i++)
     if (!strcmp(g_msgs[i].role, "assistant")) last = &g_msgs[i];
   if (last) sessionlog_turn(g_turn, user, last);
+  /* Re-render the markdown transcript to a PDF beside it, so the session
+     folder keeps a readable copy. Synchronous (pandoc is not quick) and best
+     effort: with no md2pdf helper, or a failed render, the markdown stands. */
+  sessionlog_render_pdf();
 }
 
 /* Run one user turn to completion. 0 ok, -1 error, -2 interrupted. */

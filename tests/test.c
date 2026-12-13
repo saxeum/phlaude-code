@@ -1152,6 +1152,8 @@ static void test_session(void) {
   CHECK_STR(path, "/tmp/sess/deadbeef");
   sessionlog_path(path, sizeof path, "/tmp/sess", "deadbeef");
   CHECK_STR(path, "/tmp/sess/deadbeef/transcript.md");
+  sessionlog_pdf_path(path, sizeof path, "/tmp/sess", "deadbeef");
+  CHECK_STR(path, "/tmp/sess/deadbeef/transcript.pdf");
 
   /* a supplied id is reused verbatim; a bad one is ignored (minted instead) */
   setenv("CHAT_TRACE_DIR", "/tmp/chat-sess-test", 1);

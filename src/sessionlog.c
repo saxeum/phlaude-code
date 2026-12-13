@@ -1,7 +1,11 @@
 /* sessionlog.c -- the session markdown transcript. See sessionlog.h. */
 #define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -12,6 +16,10 @@
 
 void sessionlog_path(char *out, size_t cap, const char *dir, const char *id) {
   snprintf(out, cap, "%s/%s/transcript.md", dir, id);
+}
+
+void sessionlog_pdf_path(char *out, size_t cap, const char *dir, const char *id) {
+  snprintf(out, cap, "%s/%s/transcript.pdf", dir, id);
 }
 
 /* A UTC timestamp for a turn heading: "2026-12-14 08:03:11 UTC". */
@@ -101,4 +109,49 @@ int sessionlog_turn(int turn, const char *user, const Msg *assistant) {
   if (fclose(f) != 0) rc = -1;
   buf_free(&o);
   return rc;
+}
+
+/* Try one md2pdf helper: fork, exec it, return the exit status (or -1 when
+   it could not be run at all). argv[0] is the program to exec. */
+static int run_md2pdf(const char *prog, const char *in, const char *out) {
+  pid_t pid = fork();
+  if (pid < 0) return -1;
+  if (pid == 0) {
+    /* Quiet: the helper narrates its progress on stderr, which would land in
+       the middle of the live transcript. Detach all three streams. */
+    int d = open("/dev/null", O_RDWR);
+    if (d >= 0) { dup2(d, 0); dup2(d, 1); dup2(d, 2); if (d > 2) close(d); }
+    execlp(prog, prog, in, "-o", out, (char *)NULL);
+    _exit(127); /* exec failed: execlp only ever returns on error */
+  }
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+int sessionlog_render_pdf(void) {
+  const char *dir = session_dir();
+  if (!dir) return -1;
+  const char *id = session_id();
+  if (!id || !*id) return -1; /* no session opened: nothing to name */
+  char md[4096], pdf[4096];
+  sessionlog_path(md, sizeof md, dir, id);
+  sessionlog_pdf_path(pdf, sizeof pdf, dir, id);
+  if (access(md, R_OK) != 0) return -1; /* nothing written yet */
+
+  /* Prefer md2pdf.sh on PATH (it may be installed as `md2pdf`); otherwise the
+     universal ~/.local/bin location, which PATH does not always carry. */
+  static const char *cands[] = {"md2pdf", "md2pdf.sh"};
+  for (size_t i = 0; i < sizeof cands / sizeof cands[0]; i++) {
+    if (!on_path(cands[i])) continue;
+    if (run_md2pdf(cands[i], md, pdf) == 0) return 0;
+  }
+  const char *home = getenv("HOME");
+  if (home && *home) {
+    char script[4096];
+    snprintf(script, sizeof script, "%s/.local/bin/md2pdf.sh", home);
+    if (access(script, X_OK) == 0)
+      return run_md2pdf(script, md, pdf) == 0 ? 0 : -1;
+  }
+  return -1;
 }
