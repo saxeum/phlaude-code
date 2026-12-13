@@ -7,6 +7,7 @@
 #include <time.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h> /* _NSGetExecutablePath: there is no /proc on Darwin */
@@ -24,6 +25,18 @@ void die(const char *fmt, ...) {
   fputc('\n', stderr);
   va_end(ap);
   exit(1);
+}
+
+void mkdir_p(const char *path) {
+  char tmp[4096];
+  snprintf(tmp, sizeof tmp, "%s", path);
+  for (char *p = tmp + 1; *p; p++) {
+    if (*p != '/') continue;
+    *p = 0;
+    mkdir(tmp, 0700);
+    *p = '/';
+  }
+  mkdir(tmp, 0700);
 }
 
 void buf_reserve(buf *b, size_t need) {

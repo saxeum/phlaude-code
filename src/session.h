@@ -8,9 +8,10 @@
    `--resume <id>` seeds it, so a Herdr restore comes back as the same
    session.
 
-   The id is recorded in a small JSON file under $CHAT_TRACE_DIR (or
-   ~/.chat/sessions) named <id>.json, so a human can inspect past sessions:
-   when each started, in which directory. */
+   Each session owns a directory under $CHAT_TRACE_DIR (or ~/.chat/sessions)
+   named for its id, so a session's files travel together. In it live
+   session.json (when it started, in which directory) and transcript.md (the
+   markdown log the turn loop appends to; see sessionlog.h). */
 #ifndef CHAT_SESSION_H
 #define CHAT_SESSION_H
 
@@ -18,13 +19,17 @@
    is no HOME. Pure. */
 const char *session_dir(void);
 
-/* The file name for an id: <dir>/<id>.json, appended to out. Pure. */
+/* The directory for an id: <dir>/<id>, appended to out. Pure. */
+void session_folder(char *out, size_t cap, const char *dir, const char *id);
+
+/* The metadata file for an id: <dir>/<id>/session.json, appended to out.
+   Pure. */
 void session_path(char *out, size_t cap, const char *dir, const char *id);
 
 /* Open (or create) the session. want is $CHAT_SESSION_ID or `--resume`'s
    argument, or NULL for a fresh id. Sets the id, marks whether it was
-   restored, and writes <id>.json (creating the directory). Call once, early,
-   before anything reports to Herdr. */
+   restored, and writes <id>/session.json (creating the directory). Call
+   once, early, before anything reports to Herdr. */
 void session_open(const char *want);
 
 /* The active session id ("" before session_open). */

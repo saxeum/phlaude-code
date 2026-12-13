@@ -29,6 +29,7 @@
 #include "../src/json.h"
 #include "../src/panes.h"
 #include "../src/session.h"
+#include "../src/sessionlog.h"
 #include "../src/sha256.h"
 #include "../src/trace.h"
 #include "../src/tty.h"
@@ -477,6 +478,68 @@ static void test_ctx_preview(void) {
   CHECK(none.turns == 0 && none.dropped_bytes == 0);
   free_all(m, n);
   free(m);
+}
+
+/* sessionlog: a turn appends markdown to <dir>/<id>/transcript.md, with a
+   heading block on the first write and a section per turn. */
+static void test_sessionlog(void) {
+  char dir[] = "/tmp/chat-slog-XXXXXX";
+  CHECK(mkdtemp(dir) != NULL);
+  setenv("CHAT_TRACE_DIR", dir, 1);
+  session_open("0123456789abcdef0123456789abcdef");
+
+  char path[512];
+  sessionlog_path(path, sizeof path, dir, session_id());
+  remove(path); /* be sure it is a fresh file */
+
+  Msg a = {0};
+  a.role = (char *)"assistant";
+  a.content = (char *)"hello there";
+  CHECK(sessionlog_turn(1, "hi", &a) == 0);
+  CHECK(sessionlog_turn(2, "again", &a) == 0);
+
+  FILE *f = fopen(path, "r");
+  CHECK(f != NULL);
+  if (f) {
+    buf got = {0};
+    char chunk[4096];
+    size_t r;
+    while ((r = fread(chunk, 1, sizeof chunk, f)) > 0) buf_add(&got, chunk, r);
+    fclose(f);
+    CHECK(strstr(got.p, "# phlaude session 0123456789abcdef0123456789abcdef") != NULL);
+    CHECK(strstr(got.p, "## Turn 1") != NULL);
+    CHECK(strstr(got.p, "## Turn 2") != NULL);
+    CHECK(strstr(got.p, "hello there") != NULL);
+    CHECK(strstr(got.p, "**You:**") != NULL);
+    buf_free(&got);
+  }
+
+  /* a tool call is recorded with its arguments in a fenced block */
+  ToolCall tc = {.name = (char *)"bash"};
+  buf_adds(&tc.args, "{\"command\":\"ls\"}");
+  Msg t = {.role = (char *)"assistant", .tcs = &tc, .ntc = 1};
+  CHECK(sessionlog_turn(3, "run ls", &t) == 0);
+  f = fopen(path, "r");
+  if (f) {
+    buf got = {0};
+    char chunk[4096];
+    size_t r;
+    while ((r = fread(chunk, 1, sizeof chunk, f)) > 0) buf_add(&got, chunk, r);
+    fclose(f);
+    CHECK(strstr(got.p, "**tool: `bash`**") != NULL);
+    CHECK(strstr(got.p, "\"command\":\"ls\"") != NULL);
+    buf_free(&got);
+  }
+  buf_free(&tc.args);
+
+  char sp[512];
+  session_path(sp, sizeof sp, dir, session_id());
+  remove(path);
+  remove(sp);
+  session_folder(sp, sizeof sp, dir, session_id());
+  remove(sp);
+  remove(dir);
+  unsetenv("CHAT_TRACE_DIR");
 }
 
 /* trace_dir: an explicit dir wins, an explicit empty disables, and the
@@ -1084,7 +1147,11 @@ static void test_session(void) {
   /* path naming is pure */
   char path[256];
   session_path(path, sizeof path, "/tmp/sess", "deadbeef");
-  CHECK_STR(path, "/tmp/sess/deadbeef.json");
+  CHECK_STR(path, "/tmp/sess/deadbeef/session.json");
+  session_folder(path, sizeof path, "/tmp/sess", "deadbeef");
+  CHECK_STR(path, "/tmp/sess/deadbeef");
+  sessionlog_path(path, sizeof path, "/tmp/sess", "deadbeef");
+  CHECK_STR(path, "/tmp/sess/deadbeef/transcript.md");
 
   /* a supplied id is reused verbatim; a bad one is ignored (minted instead) */
   setenv("CHAT_TRACE_DIR", "/tmp/chat-sess-test", 1);
@@ -1298,6 +1365,7 @@ int main(void) {
   test_dump_dir();
   test_dump_path();
   test_dump_write();
+  test_sessionlog();
   test_trace_dir();
   test_trace_path();
   test_trace_rec();

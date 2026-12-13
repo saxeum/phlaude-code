@@ -26,6 +26,10 @@ char *env_file_get(const char *path, const char *name);
 
 void die(const char *fmt, ...);
 
+/* Create every missing component of `path` (mkdir -p), mode 0700. An
+   existing directory is not an error. */
+void mkdir_p(const char *path);
+
 /* Fill buf[0,n) with n bytes from the OS CSPRNG (getrandom, then
    /dev/urandom). Returns 0 on success, -1 if no source is available. */
 int rand_bytes(void *buf, size_t n);

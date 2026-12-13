@@ -24,21 +24,15 @@ const char *session_dir(void) {
   return path;
 }
 
-void session_path(char *out, size_t cap, const char *dir, const char *id) {
-  snprintf(out, cap, "%s/%s.json", dir, id);
+/* The per-session directory: <dir>/<id>. Each session keeps its own files
+   here (the metadata JSON and the markdown transcript) so a session can be
+   moved or removed as a unit. Pure. */
+void session_folder(char *out, size_t cap, const char *dir, const char *id) {
+  snprintf(out, cap, "%s/%s", dir, id);
 }
 
-/* mkdir -p, ignoring EEXIST. */
-static void mkdir_p(const char *path) {
-  char tmp[4096];
-  snprintf(tmp, sizeof tmp, "%s", path);
-  for (char *p = tmp + 1; *p; p++) {
-    if (*p != '/') continue;
-    *p = 0;
-    mkdir(tmp, 0700);
-    *p = '/';
-  }
-  mkdir(tmp, 0700);
+void session_path(char *out, size_t cap, const char *dir, const char *id) {
+  snprintf(out, cap, "%s/%s/session.json", dir, id);
 }
 
 /* Is `s` a well-formed id: exactly 32 lowercase hex characters. */
@@ -52,10 +46,12 @@ static int valid_id(const char *s) {
   return 1;
 }
 
-/* Write <id>.json. Best effort: a failure to write does not stop the run. */
+/* Write <id>/session.json. Best effort: a failure does not stop the run. */
 static void write_meta(const char *dir, const char *id) {
   if (!dir) return;
-  mkdir_p(dir);
+  char folder[4096];
+  session_folder(folder, sizeof folder, dir, id);
+  mkdir_p(folder);
   char path[4096];
   session_path(path, sizeof path, dir, id);
   FILE *f = fopen(path, "w");
