@@ -99,6 +99,10 @@ jobs:
 
     env:
       TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+      # This job never checks the repo out (it only downloads artifacts), so
+      # gh would otherwise fail with "not a git repository": point it at the
+      # repo by name.
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@v7
         with:
