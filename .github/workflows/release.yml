@@ -1,12 +1,20 @@
 name: release
 
-# Nothing here runs until a v* tag is pushed:
+# Fires on any tag push (v0.1.0, alpha, ...). The tag name is the release
+# name; the version inside each archive is the tag without a leading "v".
 #   git tag v0.1.0 && git push origin v0.1.0
-# The tag name is the release name; the version inside each archive is the tag
-# without the leading "v".
+#
+# workflow_dispatch takes a tag that already exists, to (re)build or backfill a
+# release whose assets are missing -- e.g. a tag pushed before this workflow
+# existed.
 on:
   push:
-    tags: ['v*']
+    tags: ['**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach assets to
+        required: true
 
 permissions:
   contents: read
@@ -30,8 +38,13 @@ jobs:
           - os: macos-latest
             target: macos-arm64
     runs-on: ${{ matrix.os }}
+    env:
+      # A push event has ref_name = the tag; a dispatch uses its input.
+      TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
 
       - name: Install build dependencies (Linux)
         if: runner.os == 'Linux'
@@ -55,7 +68,7 @@ jobs:
       - name: Package
         run: |
           set -eu
-          ver="${GITHUB_REF_NAME#v}"
+          ver="${TAG#v}"
           stage="chat-$ver-${{ matrix.target }}"
           mkdir -p "$stage/tools"
           cp chat "$stage/chat"
@@ -64,7 +77,6 @@ jobs:
           cp tools/brave "$stage/tools/brave"
           chmod +x "$stage/chat" "$stage/tools/brave"
           cp README.md LICENSE "$stage/"
-          # Deterministic-ish archive: no owner/timestamp noise.
           tar -czf "$stage.tar.gz" "$stage"
           case "${{ runner.os }}" in
             macOS) shasum -a 256 "$stage.tar.gz" > "$stage.tar.gz.sha256" ;;
@@ -84,17 +96,29 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # required to create the release and upload assets
+
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
 
-      - name: Create the release
+      # A release may already exist (created by hand, or an earlier partial
+      # run), so creating blindly fails. Upload to it when it is there;
+      # otherwise create it. --clobber makes re-runs replace stale assets.
+      - name: Attach binaries to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists: uploading assets"
+            gh release upload "$TAG" dist/* --clobber
+          else
+            echo "creating release $TAG"
+            gh release create "$TAG" dist/* \
+              --title "$TAG" \
+              --generate-notes
+          fi
