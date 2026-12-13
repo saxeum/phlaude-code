@@ -65,7 +65,10 @@ Prebuilt binaries are attached to each [release](../../releases) by
 | Linux aarch64 | `chat-<version>-linux-aarch64.tar.gz` |
 | macOS arm64   | `chat-<version>-macos-arm64.tar.gz` |
 
-A push of a `v*` tag builds them: `git tag v0.1.0 && git push origin v0.1.0`.
+A tag push builds them: `git tag v0.1.0 && git push origin v0.1.0` (any tag
+name works, e.g. `alpha`). To (re)build a release whose assets are missing —
+say a tag pushed before this workflow existed — run the **release** workflow
+from the Actions tab with the tag as input; existing assets are replaced.
 Each tarball unpacks to a directory holding `chat`, the `tools/brave` helper
 (`chat` finds it next to the binary), the README and the LICENSE, plus a
 `.sha256` beside the archive:
