@@ -25,3 +25,30 @@ jobs:
       # The same suite under ASAN/UBSAN: turns a silent leak into a failure.
       - name: Unit tests (ASAN/UBSAN)
         run: make test-asan
+
+  # macOS Apple Silicon: the other target the tree builds for. macos-14/15
+  # runners are arm64. The build differences (terminfo, forkpty, the native
+  # CPU flag) live behind one uname check in the Makefile.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Homebrew's curl is keg-only, so its headers/lib are not on the default
+      # search path: point pkg-config at it or the build silently picks up
+      # Apple's older /usr/lib/libcurl.
+      - name: Install build dependencies
+        run: |
+          brew install curl pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: make
+
+      # Apple's clang has no LeakSanitizer, so the target drops detect_leaks
+      # on macOS; ASAN/UBSAN checks still run.
+      - name: Unit tests
+        run: make test
+
+      - name: Unit tests (ASAN/UBSAN)
+        run: make test-asan
