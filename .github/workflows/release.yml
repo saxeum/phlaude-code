@@ -1,0 +1,100 @@
+name: release
+
+# Nothing here runs until a v* tag is pushed:
+#   git tag v0.1.0 && git push origin v0.1.0
+# The tag name is the release name; the version inside each archive is the tag
+# without the leading "v".
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  # One job per target, each producing a self-contained tarball. Keep this list
+  # in step with the "Releases" section of the README.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest Ubuntu we promise, so the glibc floor stays low and the
+          # binary runs on newer distros (glibc is forward-compatible).
+          - os: ubuntu-22.04
+            target: linux-x86_64
+          # Free for public repos since Aug 2025.
+          - os: ubuntu-22.04-arm
+            target: linux-aarch64
+          # arm64; "macos-14" is rejected on this repo, "macos-latest" is not.
+          - os: macos-latest
+            target: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev libncurses-dev pkg-config
+
+      - name: Install build dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install curl pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix curl)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      # Bare `make` prints the target list, so name the build target. Run the
+      # unit suite first: never publish a tarball whose tests did not pass.
+      - name: Build
+        run: make chat
+      - name: Test
+        run: make test
+
+      - name: Package
+        run: |
+          set -eu
+          ver="${GITHUB_REF_NAME#v}"
+          stage="chat-$ver-${{ matrix.target }}"
+          mkdir -p "$stage/tools"
+          cp chat "$stage/chat"
+          # chat finds tools/brave next to the binary (helper_dir()); ship it or
+          # web search silently disables.
+          cp tools/brave "$stage/tools/brave"
+          chmod +x "$stage/chat" "$stage/tools/brave"
+          cp README.md LICENSE "$stage/"
+          # Deterministic-ish archive: no owner/timestamp noise.
+          tar -czf "$stage.tar.gz" "$stage"
+          case "${{ runner.os }}" in
+            macOS) shasum -a 256 "$stage.tar.gz" > "$stage.tar.gz.sha256" ;;
+            *)     sha256sum    "$stage.tar.gz" > "$stage.tar.gz.sha256" ;;
+          esac
+          echo "packaged $stage.tar.gz"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: chat-*.tar.gz*
+          if-no-files-found: error
+
+  # Gather every job's artifact and attach them to one release.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # required to create the release and upload assets
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
