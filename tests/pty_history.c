@@ -15,10 +15,15 @@
    echoed as raw `^[[A` and nothing was recalled: this test fails there. */
 #define _GNU_SOURCE
 #include <fcntl.h>
-#include <pty.h>
+#if defined(__APPLE__)
+#include <util.h> /* openpty/forkpty: libSystem on Darwin, no <pty.h> */
+#else
+#include <pty.h> /* glibc: forkpty; -lutil on Linux */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h> /* struct winsize: <pty.h>/<util.h> do not pull it on Darwin */
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
