@@ -6,20 +6,25 @@
 #include <signal.h>
 #include <stddef.h>
 
-extern int g_tty; /* stderr is a terminal: emit colour */
+extern int g_tty;   /* stderr is a terminal (layout: width, rows) */
+extern int g_color; /* ...and colour is wanted: TERM is not dumb, NO_COLOR unset */
 extern int g_ui;  /* stdin+stdout+stderr all are: draw the prompt and footer */
 extern volatile sig_atomic_t g_cancel; /* set by ESC or ^C during a turn */
 
-#define C_DIM (g_tty ? "\033[2m" : "")
-#define C_RST (g_tty ? "\033[0m" : "")
-#define C_TOOL (g_tty ? "\033[1;36m" : "")
-#define C_ERR (g_tty ? "\033[1;31m" : "")
-#define C_USER (g_tty ? "\033[1;32m" : "")
-#define C_WARN (g_tty ? "\033[33m" : "")
+#define C_DIM (g_color ? "\033[2m" : "")
+#define C_RST (g_color ? "\033[0m" : "")
+#define C_TOOL (g_color ? "\033[1;36m" : "")
+#define C_ERR (g_color ? "\033[1;31m" : "")
+#define C_USER (g_color ? "\033[1;32m" : "")
+#define C_WARN (g_color ? "\033[33m" : "")
 /* Thinking gets a register nothing else uses: grey italic. Dim alone would
    collide with the harness's own meta lines (footer, timings). */
-#define C_THINK (g_tty ? "\033[2m\033[3m\033[38;5;244m" : "")
-#define C_THINK_H (g_tty ? "\033[2m\033[38;5;246m" : "")
+#define C_THINK (g_color ? "\033[2m\033[3m\033[38;5;244m" : "")
+#define C_THINK_H (g_color ? "\033[2m\033[38;5;246m" : "")
+
+/* True when stderr is a terminal and the environment asks for colour:
+   TERM is set and not "dumb", and $NO_COLOR is unset/empty. */
+int tty_want_color(void);
 
 /* Write to stderr, wrapped in colour when given one. */
 void ewf(const char *color, const char *fmt, ...);

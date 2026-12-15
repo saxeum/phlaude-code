@@ -782,6 +782,35 @@ static void test_brave_helper(void) {
 }
 
 
+static void test_tty_want_color(void) {
+  /* Colour is a matter of convention, not just of isatty: a dumb terminal
+     (TERM=dumb/unset) or $NO_COLOR must win, so the escape-less Plan 9
+     terminals (9term, acme win) do not get raw ESC[..m in the window body. */
+  const char *saved_term = getenv("TERM") ? strdup(getenv("TERM")) : NULL;
+  const char *saved_nc = getenv("NO_COLOR") ? strdup(getenv("NO_COLOR")) : NULL;
+
+  unsetenv("NO_COLOR");
+  setenv("TERM", "xterm-256color", 1);
+  CHECK(tty_want_color() == 1);
+  setenv("TERM", "dumb", 1);
+  CHECK(tty_want_color() == 0);
+  unsetenv("TERM");
+  CHECK(tty_want_color() == 0);
+  setenv("TERM", "xterm-256color", 1);
+  setenv("NO_COLOR", "1", 1);
+  CHECK(tty_want_color() == 0);
+  setenv("NO_COLOR", "", 1); /* an empty value does not opt out */
+  CHECK(tty_want_color() == 1);
+
+  /* restore */
+  unsetenv("NO_COLOR");
+  if (saved_nc) setenv("NO_COLOR", saved_nc, 1);
+  unsetenv("TERM");
+  if (saved_term) setenv("TERM", saved_term, 1);
+  free((void *)saved_term);
+  free((void *)saved_nc);
+}
+
 static void test_caps(void) {
   /* caps ask terminfo and fall back to VT100; both paths must produce a
      non-empty, parameterised sequence at 0-based coordinates. */
@@ -1396,6 +1425,7 @@ int main(void) {
   test_providers_json();
   test_model_pick();
   test_caps();
+  test_tty_want_color();
   test_pane_id();
   test_git_parse();
   test_git_render();
