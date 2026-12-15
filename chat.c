@@ -455,6 +455,7 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
   setlocale(LC_CTYPE, "");
   g_tty = isatty(2);
+  g_color = g_tty && tty_want_color();
   g_ui = isatty(0) && isatty(1) && isatty(2);
   atexit(tty_restore);
 

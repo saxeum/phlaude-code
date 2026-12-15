@@ -5,6 +5,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -18,7 +19,8 @@
 static int g_cbreak;
 static struct termios g_tio;
 
-int g_tty = 0; /* stderr is a terminal */
+int g_tty = 0;   /* stderr is a terminal */
+int g_color = 0; /* ...and colour is wanted */
 int g_ui = 0;  /* stdin+stdout+stderr are all terminals: draw the bar */
 /* Thinking gets a register nothing else uses: grey italic, indented. Dim on
    its own would collide with the harness's own meta lines (footer, timings). */
@@ -162,6 +164,18 @@ int key_poll(int timeout_ms, int *esc) {
   unsigned char c;
   if (read(0, &c, 1) != 1) return 0;
   if (c == 27) *esc = 1;
+  return 1;
+}
+
+/* Decide once whether to colour. Respect the two conventions a colour
+   terminal user relies on: NO_COLOR (any non-empty value wins) and a dumb
+   terminal (TERM unset or "dumb"), which is exactly what the Plan 9
+   terminals (9term, acme win) and other escape-less ptys present. */
+int tty_want_color(void) {
+  const char *term = getenv("TERM");
+  const char *nc = getenv("NO_COLOR");
+  if (nc && *nc) return 0;
+  if (term == NULL || strcmp(term, "dumb") == 0) return 0;
   return 1;
 }
 
