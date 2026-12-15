@@ -1339,6 +1339,24 @@ static void test_context_append(void) {
   rmdir(gdir); rmdir(hcfg); rmdir(home); rmdir(sub); rmdir(root);
 }
 
+static void test_env_num_pos(void) {
+  /* valid */
+  CHECK(env_num_pos("64", 9, 100000) == 64);
+  CHECK(env_num_pos("1", 9, 100000) == 1);
+  CHECK(env_num_pos("100000", 9, 100000) == 100000);
+  /* fall back to the default on anything unusable */
+  CHECK(env_num_pos(NULL, 64, 100000) == 64);
+  CHECK(env_num_pos("", 64, 100000) == 64);
+  CHECK(env_num_pos("abc", 64, 100000) == 64);
+  CHECK(env_num_pos("12x", 64, 100000) == 64);
+  CHECK(env_num_pos("0", 64, 100000) == 64);
+  CHECK(env_num_pos("-5", 64, 100000) == 64);
+  /* clamped above the max, not truncated silently */
+  CHECK(env_num_pos("100001", 64, 100000) == 64);
+  /* the max itself depends on the knob */
+  CHECK(env_num_pos("999", 5, 500) == 5);
+}
+
 int main(void) {
   setlocale(LC_CTYPE, "C.UTF-8"); /* as chat's main() does; utf8_locale caches */
   test_buf();
@@ -1364,6 +1382,7 @@ int main(void) {
   test_cap_result();
   test_evict();
   test_ctx_budget();
+  test_env_num_pos();
   test_ctx_preview();
   test_watermark_evict();
   test_dump_dir();

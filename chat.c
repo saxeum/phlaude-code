@@ -59,8 +59,21 @@
 #include "src/ui.h"
 #include "src/util.h"
 
-#define MAX_ITER 64
+#define MAX_ITER_DEFAULT 64
 #define MAX_RETRY 2  /* extra trips when a response comes back empty */
+
+/* max_iter: the cap on tool iterations within a single turn.  Defaults to
+   64 but is overridable with $CHAT_MAX_ITER, so a long autonomous run is not
+   cut off mid-task and a quick smoke test can be bounded cheaply.  Parsed
+   once, mirroring ctx_budget_tokens(). */
+static int max_iter(void) {
+  static int cached, val;
+  if (!cached) {
+    val = (int)env_num_pos(getenv("CHAT_MAX_ITER"), MAX_ITER_DEFAULT, 100000);
+    cached = 1;
+  }
+  return val;
+}
 
 static FooterStats g_foot; /* what the footer shows; accumulated here */
 
@@ -285,7 +298,7 @@ static int agent_turn(FooterStats *fs) {
   status_set_busy(1);       /* light the footer spinner for the whole turn */
   agent_state("working", NULL); /* tell Herdr this pane is busy */
 
-  for (int iter = 0; iter < MAX_ITER; iter++) {
+  for (int iter = 0; iter < max_iter(); iter++) {
     Stream st;
     memset(&st, 0, sizeof st);
     st.t0 = now_s();
@@ -432,7 +445,7 @@ static int agent_turn(FooterStats *fs) {
       return turn_end(fs, gen, ttft, out, -2);
     }
   }
-  ewf(C_ERR, "[stopped: %d tool iterations]\n", MAX_ITER);
+  ewf(C_ERR, "[stopped: %d tool iterations]\n", max_iter());
   return turn_end(fs, gen, ttft, out, -1);
 }
 

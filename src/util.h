@@ -21,6 +21,11 @@ void buf_free(buf *b);
 
 char *xstrdup(const char *s);
 
+/* Parse a positive decimal integer from an optional string, clamped to
+   [1, max]. Returns def when s is NULL/empty/non-numeric/out of range.
+   Shared by the $CHAT_* numeric knobs so each has one, tested parser. */
+long env_num_pos(const char *s, long def, long max);
+
 /* First "NAME=value" in a dotenv-style file, quotes stripped. NULL if absent. */
 char *env_file_get(const char *path, const char *name);
 

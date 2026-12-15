@@ -17,6 +17,8 @@
 
 #include "util.h"
 
+#include <stdlib.h>
+
 void die(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
@@ -214,4 +216,12 @@ int on_path(const char *name) {
     p = c + 1;
   }
   return 0;
+}
+
+long env_num_pos(const char *s, long def, long max) {
+  if (!s || !*s) return def;
+  char *end = NULL;
+  long v = strtol(s, &end, 10);
+  if (end == s || (end && *end) || v < 1 || v > max) return def;
+  return v;
 }
