@@ -28,7 +28,9 @@
    leaves caps_has_csr() false. */
 void caps_init(void);
 
-int caps_has_csr(void);  /* the terminal can set a scroll region */
+int caps_has_csr(void);    /* the terminal can set a scroll region */
+int caps_has_cursor(void); /* the terminal can address the cursor and clear
+                              lines (cup/el/ed); false for TERM=dumb */
 
 void cap_csr(buf *b, int top, int bot); /* change_scroll_region, 0-based */
 void cap_cup(buf *b, int row, int col); /* cursor_address, 0-based */

@@ -46,6 +46,7 @@
 #include "src/api.h"
 #include "src/backend.h"
 #include "src/bash.h"
+#include "src/caps.h"
 #include "src/herdr.h"
 #include "src/context.h"
 #include "src/ctx.h"
@@ -456,7 +457,13 @@ int main(int argc, char **argv) {
   setlocale(LC_CTYPE, "");
   g_tty = isatty(2);
   g_color = g_tty && tty_want_color();
-  g_ui = isatty(0) && isatty(1) && isatty(2);
+  /* The interactive editor paints a prompt in place, so it needs a terminal
+     that can address the cursor and clear rows. TERM=dumb (and other
+     escape-less ptys, e.g. 9term / acme win) cannot: they store the bytes
+     verbatim. Fall back to the plain line editor there, exactly as for a
+     pipe. caps_init() reads the same terminfo the footer uses. */
+  caps_init();
+  g_ui = isatty(0) && isatty(1) && isatty(2) && caps_has_cursor();
   atexit(tty_restore);
 
   /* Put tools/brave on PATH for the bash tool, if it is present. */
