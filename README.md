@@ -21,6 +21,7 @@ OPENROUTER_API_KEY   your OpenRouter key      (env, or ~/.env)
 BRAVE_API_KEY        optional, for web search (tools/brave, env or ~/.env)
 CHAT_MODEL           OpenRouter model id to use
 CHAT_MODEL_NAME      short label for the footer (defaults to the model id)
+CHAT_MAX_ITER        cap on tool iterations per turn (default 64)
 ```
 
 `tools/brave` shells out to Brave Search; `phlaude` finds it on `PATH`.
