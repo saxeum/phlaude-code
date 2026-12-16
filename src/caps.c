@@ -7,7 +7,7 @@
 
 #include "caps.h"
 
-static int g_ready, g_has_csr, g_tried;
+static int g_ready, g_has_csr, g_has_cursor, g_tried;
 
 void caps_init(void) {
   if (g_tried) return;
@@ -17,9 +17,19 @@ void caps_init(void) {
      capability set. A failure just means no csr (and the VT100 fallbacks). */
   g_ready = setupterm(NULL, 2, &err) == 0;
   g_has_csr = g_ready && tigetstr("csr") != (char *)-1 && tigetstr("csr");
+  /* The interactive editor re-homes a prompt and wipes rows, which needs the
+     terminal to address the cursor and clear lines. A terminal without cup is
+     a dumb one (TERM=dumb: no cup/el/ed), and is exactly the case where the
+     VT100 fallbacks below would leak raw \033[K/\033[J into a terminal that
+     stores them verbatim (9term, acme win). */
+  g_has_cursor = g_ready && tigetstr("cup") != (char *)-1 && tigetstr("cup") &&
+                 tigetstr("el") != (char *)-1 && tigetstr("el") &&
+                 tigetstr("ed") != (char *)-1 && tigetstr("ed");
 }
 
 int caps_has_csr(void) { return g_has_csr; }
+
+int caps_has_cursor(void) { return g_has_cursor; }
 
 /* tputs() emits one character at a time and has no context argument, so the
    sink is module-global for the duration of one emit. tputs also strips the

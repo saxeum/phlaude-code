@@ -84,7 +84,7 @@ static void clip_line(buf *dst, const char *s, size_t n, int width) {
     int w; /* a whole glyph at a time, so one is never cut in half */
     size_t g = glyph_len(s + i, n - i, &w);
     if (cols + w > width) {
-      buf_adds(dst, "\033[0m"); /* close any colour we cut mid-way */
+      buf_adds(dst, C_RST); /* close any colour we cut mid-way */
       return;
     }
     buf_add(dst, s + i, g);
@@ -294,7 +294,9 @@ static void ctx_bar(buf *b, long ctx) {
   if (mark < 0) mark = 0;
   if (mark > W) mark = W;
 
-  const char *col = frac >= 1.0 ? C_ERR : frac >= 0.6 ? "\033[33m" : C_USER;
+  /* C_WARN is the same amber and, unlike a literal, respects the colour
+     gate: on a dumb terminal the whole bar must stay escape-free. */
+  const char *col = frac >= 1.0 ? C_ERR : frac >= 0.6 ? C_WARN : C_USER;
   buf_adds(b, col);
   buf_addc(b, '[');
   for (int i = 0; i < W; i++) {

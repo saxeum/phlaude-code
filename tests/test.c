@@ -782,6 +782,21 @@ static void test_brave_helper(void) {
 }
 
 
+static void test_color_gate_macros(void) {
+  /* The C_* styling macros must expand to nothing when colour is off, so a
+     dumb terminal (9term, acme win) sees no ESC[..m at all. */
+  g_color = 0;
+  CHECK(strlen(C_DIM) == 0);
+  CHECK(strlen(C_RST) == 0);
+  CHECK(strlen(C_ERR) == 0);
+  CHECK(strlen(C_WARN) == 0);
+  CHECK(strlen(C_THINK) == 0);
+  g_color = 1;
+  CHECK(strlen(C_DIM) > 0);
+  CHECK(strlen(C_WARN) > 0);
+  g_color = 0;
+}
+
 static void test_tty_want_color(void) {
   /* Colour is a matter of convention, not just of isatty: a dumb terminal
      (TERM=dumb/unset) or $NO_COLOR must win, so the escape-less Plan 9
@@ -1426,6 +1441,7 @@ int main(void) {
   test_model_pick();
   test_caps();
   test_tty_want_color();
+  test_color_gate_macros();
   test_pane_id();
   test_git_parse();
   test_git_render();
