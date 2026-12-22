@@ -162,7 +162,7 @@ static int run_tool_turn(Msg *m) {
          output belong to the tool pane when it is up. */
       const char *label = is_herdr ? "herdr" : "bash";
       const char *sum = is_herdr ? (h.desc ? h.desc : "") : (a.description ? a.description : "");
-      fprintf(stderr, "%s[%s] %s%s\n", C_TOOL, label, sum, C_RST);
+      out_printf(2, "%s[%s] %s%s\n", C_TOOL, label, sum, C_RST);
       buf cmd = {0};
       if (is_herdr) {
         buf_adds(&cmd, "herdr");
@@ -187,11 +187,9 @@ static int run_tool_turn(Msg *m) {
         panes_tool(c.p, c.n);
         buf_free(&c);
       } else {
-        fprintf(stderr, "$ %s%s", cmd.p, C_RST);
-        fputc('\n', stderr);
+        out_printf(2, "$ %s%s\n", cmd.p, C_RST);
       }
       buf_free(&cmd);
-      fflush(stderr);
       if (is_herdr ? run_herdr(backend(), h.argv, h.async_ms, logpath, &result)
                    : run_bash(a.command, a.async_ms, logpath, &result))
         interrupted = 1;
@@ -366,7 +364,7 @@ static int agent_turn(FooterStats *fs) {
       int ratelimited = !st.have_usage;
       ewf(C_ERR, "[empty response: %s%s]\n", empty_reason(&st),
           ratelimited ? "; nothing billed, likely rate-limited" : "");
-      if (st.raw.n) fprintf(stderr, "%s\n", st.raw.p);
+      if (st.raw.n) out_printf(2, "%s\n", st.raw.p);
       stream_free(&st);
       if (retries < MAX_RETRY) {
         retries++;
@@ -390,8 +388,7 @@ static int agent_turn(FooterStats *fs) {
         /* the text was already streamed to stdout: end that line here too, so
            the notice (and, later, the continuation) starts on its own row */
         buf_addc(&st.content, '\n');
-        fputc('\n', stdout);
-        fflush(stdout);
+        out_putc(1, '\n');
       }
       ewf(C_ERR, "[finish_reason %s]\n", st.finish_reason);
     }
@@ -412,8 +409,7 @@ static int agent_turn(FooterStats *fs) {
 
     if (m->content && *m->content) {
       size_t L = strlen(m->content);
-      if (m->content[L - 1] != '\n') fputc('\n', stdout);
-      fflush(stdout);
+      if (m->content[L - 1] != '\n') out_putc(1, '\n');
     }
 
     buf_free(&st.line);
@@ -584,6 +580,9 @@ int main(int argc, char **argv) {
     api_init(base, key, quiet);
   }
   status_git_refresh(); /* repo state for the footer: once now, refreshed per prompt */
+  /* Interactive sessions own the screen from here on: enter the transcript
+     view before any session notices are printed, so they land in it. */
+  if (!one_shot && !want_dump && g_ui) status_init(&g_foot);
   if (want_panes && panes_init()) {
     /* The pane view only takes over reasoning and tool output; the
        conversation pane keeps its own layout, so the pinned footer and the
@@ -682,7 +681,6 @@ int main(int argc, char **argv) {
     size_t cap = 0;
     for (;;) {
       reap_background();
-      if (g_ui) { static int inited; if (!inited) { status_init(&g_foot); inited = 1; } }
       if (g_ui) status_git_refresh(); /* once per prompt, not per redraw */
       if (g_ui) draw_prompt(&g_foot);
       else if (isatty(0)) {
@@ -724,7 +722,10 @@ int main(int argc, char **argv) {
         continue;
       }
       if (!strcmp(line, "/head")) {
-        request_dump(g_msgs, g_nmsg, 3, stderr);
+        buf db = {0};
+        request_dump_buf(g_msgs, g_nmsg, 3, &db);
+        out_write(2, db.p, db.n);
+        buf_free(&db);
         continue;
       }
       if (!strcmp(line, "/dump")) {

@@ -4,6 +4,7 @@
 #define CHAT_TTY_H
 
 #include <signal.h>
+#include <stdarg.h>
 #include <stddef.h>
 
 extern int g_tty;   /* stderr is a terminal (layout: width, rows) */
@@ -48,9 +49,41 @@ void tty_cbreak(void); /* no echo, no line buffering: ESC arrives alone */
 void tty_cooked(void);
 int tty_raw(void);   /* in raw mode: the keyboard is ours to read */
 
+/* One decoded key, with the escape sequences the terminals send for the
+   navigation keys. A lone ESC is TTY_KEY_ESC; a complete End/PgUp/PgDn
+   sequence is not. */
+typedef enum {
+  TTY_KEY_NONE = 0,
+  TTY_KEY_EOF,
+  TTY_KEY_INTR, /* interrupted by a signal */
+  TTY_KEY_CHAR, /* *ch holds the byte */
+  TTY_KEY_ESC,
+  TTY_KEY_UP,
+  TTY_KEY_DOWN,
+  TTY_KEY_LEFT,
+  TTY_KEY_RIGHT,
+  TTY_KEY_HOME,
+  TTY_KEY_END,
+  TTY_KEY_PGUP,
+  TTY_KEY_PGDN,
+  TTY_KEY_PASTE_BEGIN,
+  TTY_KEY_PASTE_END,
+  TTY_KEY_OTHER
+} tty_key;
+
+tty_key tty_read_key(int timeout_ms, unsigned char *ch);
+
 /* Consume one pending key, if any. ESC sets *esc. Returns 1 if consumed.
    During a turn the keyboard is a single control: ESC and ^C cancel a running
    tool, so typeahead is dropped rather than leaked into the next prompt. */
 int key_poll(int timeout_ms, int *esc);
+
+/* All transcript output goes through these: in fullscreen mode it is captured
+   in the scroll view; otherwise written directly to fd. */
+void out_write(int fd, const char *s, size_t n);
+void out_puts(int fd, const char *s);
+void out_putc(int fd, char c);
+void out_vprintf(int fd, const char *fmt, va_list ap);
+void out_printf(int fd, const char *fmt, ...);
 
 #endif

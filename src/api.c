@@ -25,7 +25,7 @@ static int g_quiet;
    back at column 0 and the block would lose its edge. */
 static void think_indent(Stream *st) {
   if (!st->tindent) return;
-  fputs("  ", stderr);
+  out_puts(2, "  ");
   st->tcol = 2;
   st->tindent = 0;
 }
@@ -35,12 +35,12 @@ static void think_word(Stream *st, int width) {
   int room = width - 2;
   if (room < 20) room = 20;
   if (st->tcol > 2 && st->tcol + (int)st->tword.n > room) {
-    fputc('\n', stderr);
+    out_putc(2, '\n');
     st->tindent = 1;
     st->tcol = 0;
   }
   think_indent(st);
-  fwrite(st->tword.p, 1, st->tword.n, stderr);
+  out_write(2, st->tword.p, st->tword.n);
   st->tcol += (int)st->tword.n;
   st->tword.n = 0;
 }
@@ -51,13 +51,13 @@ static void think_put(Stream *st, const char *s, size_t n) {
     char c = s[i];
     if (c == '\n') {
       think_word(st, width);
-      fputc('\n', stderr);
+      out_putc(2, '\n');
       st->tindent = 1; /* indent written when the line has something on it */
       st->tcol = 0;
     } else if (c == ' ' || c == '\t') {
       think_word(st, width);
       if (!st->tindent && st->tcol < width - 1) {
-        fputc(' ', stderr);
+        out_putc(2, ' ');
         st->tcol++;
       }
     } else {
@@ -73,9 +73,8 @@ void thinking_close(Stream *st) {
   if (panes_active()) return; /* nothing was drawn inline to close */
   if (!st->thinking_open) return;
   think_word(st, term_width());
-  fputc('\n', stderr);
-  fputs(C_RST, stderr);
-  fflush(stderr);
+  out_putc(2, '\n');
+  out_puts(2, C_RST);
   st->thinking_open = 0;
   st->need_nl = 0;
 }
@@ -93,11 +92,11 @@ static void show_reasoning(Stream *st, const char *v, size_t n) {
   }
   if (!st->have_reasoning) {
     st->have_reasoning = 1;
-    fputs(C_THINK_H, stderr);
-    fputs("  thinking", stderr);
-    fputs(C_RST, stderr);
-    fputc('\n', stderr);
-    fputs(C_THINK, stderr);
+    out_puts(2, C_THINK_H);
+    out_puts(2, "  thinking");
+    out_puts(2, C_RST);
+    out_putc(2, '\n');
+    out_puts(2, C_THINK);
     st->thinking_open = 1;
     st->tindent = 1;
   }
@@ -145,8 +144,7 @@ static void content_emit(Stream *st, size_t prev) {
     st->have_content = 1;
     thinking_close(st);
   }
-  fwrite(st->content.p + prev, 1, st->content.n - prev, stdout);
-  fflush(stdout);
+  out_write(1, st->content.p + prev, st->content.n - prev);
 }
 
 static void handle_chunk(Stream *st, const char *j) {
@@ -472,7 +470,7 @@ static void request_body(const Msg *msgs, int nmsgs) {
    are capped at max_msgs (0 = all) so the system prompt and the first exchange
    are visible at the top; the tools array follows, unabridged. Pretty-printed
    JSON on out, so it reads and pipes to jq. */
-void request_dump(const Msg *msgs, int nmsgs, int max_msgs, FILE *out) {
+void request_dump_buf(const Msg *msgs, int nmsgs, int max_msgs, buf *out) {
   int n = max_msgs > 0 && max_msgs < nmsgs ? max_msgs : nmsgs;
   buf req = {0};
   request_prologue(&req);
@@ -483,17 +481,27 @@ void request_dump(const Msg *msgs, int nmsgs, int max_msgs, FILE *out) {
   buf_adds(&req, "]}");
   buf pretty = {0};
   jpretty(&pretty, req.p ? req.p : "", req.n);
-  fprintf(out, "%s\n", pretty.p ? pretty.p : "");
+  if (pretty.n) buf_add(out, pretty.p, pretty.n);
+  buf_addc(out, '\n');
   buf_free(&pretty);
 
   buf tools = {0};
   tools_json(&tools);
   buf tpretty = {0};
   jpretty(&tpretty, tools.p ? tools.p : "", tools.n);
-  fprintf(out, "tools:\n%s\n", tpretty.p ? tpretty.p : "");
+  buf_adds(out, "tools:\n");
+  if (tpretty.n) buf_add(out, tpretty.p, tpretty.n);
+  buf_addc(out, '\n');
   buf_free(&tpretty);
   buf_free(&tools);
   buf_free(&req);
+}
+
+void request_dump(const Msg *msgs, int nmsgs, int max_msgs, FILE *fp) {
+  buf out = {0};
+  request_dump_buf(msgs, nmsgs, max_msgs, &out);
+  if (out.n) fwrite(out.p, 1, out.n, fp);
+  buf_free(&out);
 }
 
 int stream_request(Stream *st, const Msg *msgs, int nmsgs) {
@@ -544,9 +552,7 @@ int stream_request(Stream *st, const Msg *msgs, int nmsgs) {
       break;
     }
     if (nfd && (wfd.revents & CURL_WAIT_POLLIN)) {
-      int esc = 0;
-      key_poll(0, &esc);
-      if (esc) cancelled = 1;
+      if (ui_poll_key(0)) cancelled = 1;
     }
   }
   /* The transfer's own result: read it off the multi stack before the handle
@@ -570,8 +576,8 @@ int stream_request(Stream *st, const Msg *msgs, int nmsgs) {
   if (mc != CURLM_OK) return -1;
   if (cerr != CURLE_OK) {
     ewf(C_ERR, "[curl] %s\n", curl_easy_strerror(cerr));
-    if (st->raw.n) fprintf(stderr, "%s\n", st->raw.p);
-    else if (st->content.n) fprintf(stderr, "%s\n", st->content.p);
+    if (st->raw.n) out_printf(2, "%s\n", st->raw.p);
+    else if (st->content.n) out_printf(2, "%s\n", st->content.p);
     return -1;
   }
   {
@@ -579,14 +585,14 @@ int stream_request(Stream *st, const Msg *msgs, int nmsgs) {
     if (st->raw.p && strstr(st->raw.p, errm)) {
       /* an error body, whether or not the status said so */
       if (http == 200) ewf(C_ERR, "[http 200 with error]\n");
-      if (st->raw.n) fprintf(stderr, "%s\n", st->raw.p);
+      if (st->raw.n) out_printf(2, "%s\n", st->raw.p);
       return -1;
     }
   }
   if (http != 200) {
     ewf(C_ERR, "[http %ld]\n", http);
-    if (st->raw.n) fprintf(stderr, "%s\n", st->raw.p);
-    else if (st->content.n) fprintf(stderr, "%s\n", st->content.p);
+    if (st->raw.n) out_printf(2, "%s\n", st->raw.p);
+    else if (st->content.n) out_printf(2, "%s\n", st->content.p);
     return -1;
   }
   return 0;

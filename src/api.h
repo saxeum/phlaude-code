@@ -113,4 +113,7 @@ int stream_request(Stream *st, const Msg *msgs, int nmsgs);
    Backs `chat -v` and the `/head` command. */
 void request_dump(const Msg *msgs, int nmsgs, int max_msgs, FILE *out);
 
+/* Same content appended to a growable buffer (used by the fullscreen /head). */
+void request_dump_buf(const Msg *msgs, int nmsgs, int max_msgs, buf *out);
+
 #endif

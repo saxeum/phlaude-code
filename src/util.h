@@ -11,6 +11,7 @@ typedef struct {
   size_t n, cap;
 } buf;
 
+void buf_reserve(buf *b, size_t need);
 void buf_add(buf *b, const char *s, size_t n);
 void buf_adds(buf *b, const char *s);
 void buf_addc(buf *b, char c);

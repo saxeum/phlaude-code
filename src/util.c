@@ -16,15 +16,16 @@
 #endif
 
 #include "util.h"
+#include "tty.h"
 
 #include <stdlib.h>
 
 void die(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  fputs("phlaude: ", stderr);
-  vfprintf(stderr, fmt, ap);
-  fputc('\n', stderr);
+  out_puts(2, "phlaude: ");
+  out_vprintf(2, fmt, ap);
+  out_putc(2, '\n');
   va_end(ap);
   exit(1);
 }
