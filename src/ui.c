@@ -58,6 +58,7 @@ static int g_last_bottom = -1;       /* tx_bottom at the last layout, so a
 static GitInfo g_git; /* cached repo state for footer line 1 */
 
 static void footer_text(buf *b, const FooterStats *fs); /* defined below */
+static void status_on_resize(void);                   /* defined below */
 
 int status_pinned(void) { return g_pinned; }
 
@@ -98,6 +99,9 @@ static void clip_line(buf *dst, const char *s, size_t n, int width) {
    the width so the bar can never wrap into itself or scroll the screen. */
 static void draw_footer_bar(const FooterStats *fs) {
   buf b = {0};
+  int now = st_tx_bottom();
+  int moved = g_last_bottom >= 0 && g_last_bottom != now;
+  int shrunk = moved && now < g_last_bottom;
   cap_sc(&b); /* save cursor */
   cap_rmam(&b); /* autowrap off: an overlong footer line clips
                                    at the edge instead of wrapping into the
@@ -106,12 +110,11 @@ static void draw_footer_bar(const FooterStats *fs) {
      reserved rows must follow, and a stray region reset is repaired here.
      The sequence is the terminal's own change_scroll_region, not a guessed
      one (ncurses' rule: a capability we do not have is not used). */
-  cap_csr(&b, 0, st_tx_bottom() - 1);
+  cap_csr(&b, 0, now - 1);
   /* If the reserved rows moved (a resize), the rows we vacated still hold the
      old bar or prompt. Wipe from the higher of the two prompt rows down, before
      writing the new bar, so nothing stale lingers in the transcript area. */
-  int now = st_tx_bottom();
-  if (g_last_bottom >= 0 && g_last_bottom != now) {
+  if (moved) {
     cap_cup(&b, (g_last_bottom < now ? g_last_bottom : now) - 1, 0);
     cap_ed(&b);
   }
@@ -140,6 +143,10 @@ static void draw_footer_bar(const FooterStats *fs) {
   cap_ed(&b);   /* no stale tails */
   cap_smam(&b); /* autowrap back on */
   cap_rc(&b);   /* restore cursor */
+  /* A shrink can clamp the saved cursor below the new region's bottom margin
+     (on the footer rows), where output never scrolls and overwrites one row.
+     Park it on the region's last row instead, inside the margins. */
+  if (shrunk) cap_cup(&b, now - 1, 0);
   fflush(stdout);
   (void)!write(1, b.p, b.n);
   buf_free(&b);
@@ -188,6 +195,12 @@ void status_set_busy(int busy) { g_busy = busy; }
    poll so the light animates. No-op in one-shot/piped runs. */
 void status_tick(void) {
   if (!g_pinned || !g_last_fs || !g_busy) return;
+  /* A resize during a turn must relayout now, not wait for the next prompt;
+     below the pinning threshold this releases the scroll region too. */
+  if (tty_winch()) {
+    status_on_resize();
+    if (!g_pinned) return;
+  }
   /* The busy loops call this every few ms; repaint at ~10fps so the spinner
      animates without redrawing the bar hundreds of times a second. */
   static double last;
@@ -226,6 +239,7 @@ static void status_on_resize(void) {
      prompt row. Park it on the prompt row's new home so the caller's redraw
      lands there instead of on a stranded row. */
   draw_footer_bar(g_last_fs);
+  if (g_busy) return; /* mid-turn: keep the transcript cursor's place */
   buf b = {0};
   cap_cup(&b, st_tx_bottom() - 1, 0);
   fflush(stdout);
