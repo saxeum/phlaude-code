@@ -49,4 +49,9 @@ void cap_rmam(buf *b);                  /* autowrap off */
 void cap_be(buf *b);                    /* begin bracketed paste */
 void cap_bd(buf *b);                    /* end bracketed paste */
 
+/* Mouse reporting on/off (XM, else the classic 1000 mode). Does nothing on a
+   terminal whose terminfo has no mouse capability (no XM, no kmous). */
+int caps_has_mouse(void);
+void cap_mouse(buf *b, int on);
+
 #endif

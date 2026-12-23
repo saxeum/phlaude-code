@@ -32,8 +32,10 @@ The split is made from the *original* pane id (`herdr pane split --pane <id>`,
 which leaves focus in the conversation pane). The conversation pane keeps its
 own layout: the pinned bottom-bar footer and its prompt are drawn there as
 usual (`status_init`/`draw_prompt`), and the transcript lives in `phlaude`'s
-fullscreen scroll view (PageUp/PageDown scroll it, End returns to live output).
-Leaving fullscreen prints the transcript to the main screen's scrollback.
+fullscreen scroll view (PageUp/PageDown scroll a page, the mouse wheel a few
+lines a notch, and Up/Down a line once scrolled back; End returns to live
+output). Leaving fullscreen prints the transcript to the main screen's
+scrollback.
 Reasoning and tool output are the only things routed to the side panes, so
 `script` and piping keep working.
 
@@ -48,11 +50,13 @@ the same one the non-pane prompt uses — so Up/Down walk the session history an
 a typed line is never echoed as junk, pane view or not. The editor keeps a
 caret: type inserts at it, backspace deletes to its left, and Left/Right /
 Home/End move it (^A/^E too), so editing is not append-only. PageUp/PageDown
-scroll the transcript viewport, and End jumps back to live output when
-scrolled. **During a turn** the same raw mode is live (`ui_poll_key`), so ESC
-still interrupts a running command and `^C` still cancels: a wedged tool is
-cancellable even in the pane view. Navigation sequences (arrows, End,
-PageUp/PageDown) are decoded as whole keys, never mistaken for a lone ESC.
+scroll the transcript a page at a time, the mouse wheel a few lines a notch,
+and Up/Down a line at a time once scrolled back (at the live end they recall
+history again); End jumps back to live output when scrolled. **During a turn**
+the same raw mode is live (`ui_poll_key`), so ESC still interrupts a running
+command and `^C` still cancels: a wedged tool is cancellable even in the pane
+view. Navigation sequences (arrows, End, PageUp/PageDown) and mouse reports
+are decoded as whole keys, never mistaken for a lone ESC or typed junk.
 
 Nothing about the pane view makes the prompt a special case any more. The
 earlier design read cooked lines at a pane prompt and claimed the terminal's

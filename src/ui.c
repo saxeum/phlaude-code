@@ -808,6 +808,14 @@ ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs) {
       }
       continue;
     }
+    if (k == TTY_KEY_WHEEL_UP || k == TTY_KEY_WHEEL_DOWN) {
+      /* A wheel notch scrolls a few rows; it never types or recalls. */
+      if (g_full) {
+        view_scroll(k == TTY_KEY_WHEEL_UP ? -VIEW_WHEEL_STEP : VIEW_WHEEL_STEP);
+        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      }
+      continue;
+    }
     if (k == TTY_KEY_END) {
       if (g_full && view_scrolled()) {
         view_bottom();
@@ -824,7 +832,15 @@ ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs) {
       prompt_redraw("", 0, 0, fs);
       continue;
     }
-    if (k == TTY_KEY_UP || k == TTY_KEY_DOWN) { /* walk the history */
+    if (k == TTY_KEY_UP || k == TTY_KEY_DOWN) {
+      /* Scrolled back: Up/Down walk the transcript a row at a time (scrolling
+         down to the live end re-arms history). At the bottom they recall
+         queries, as before. */
+      if (g_full && view_scrolled()) {
+        view_scroll(k == TTY_KEY_UP ? -1 : 1);
+        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+        continue;
+      }
       int want_up = k == TTY_KEY_UP;
       if (want_up && g_nhist) {
         if (hist < 0) { /* keep the half-typed line for when we come back */
@@ -938,6 +954,10 @@ int ui_poll_key(int timeout_ms) {
   if (!g_full) return 0;
   if (k == TTY_KEY_PGUP) view_page(-1);
   else if (k == TTY_KEY_PGDN) view_page(1);
+  else if (k == TTY_KEY_WHEEL_UP) view_scroll(-VIEW_WHEEL_STEP);
+  else if (k == TTY_KEY_WHEEL_DOWN) view_scroll(VIEW_WHEEL_STEP);
+  else if ((k == TTY_KEY_UP || k == TTY_KEY_DOWN) && view_scrolled())
+    view_scroll(k == TTY_KEY_UP ? -1 : 1);
   else if (k == TTY_KEY_END) view_bottom();
   return 0;
 }

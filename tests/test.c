@@ -848,6 +848,30 @@ static void test_caps(void) {
     CHECK(b.n == 0); /* absent capability: emit nothing, never guess */
   }
   buf_free(&b);
+
+  /* Mouse reporting: on/off must be a mode set/clear ending in h/l, and a
+     terminal with no mouse capability must emit nothing at all. This mirrors
+     what ncurses' mousemask() writes (XM when present, else 1000). */
+  buf m = {0};
+  cap_mouse(&m, 1);
+  if (caps_has_mouse()) {
+    CHECK(m.n > 0);
+    CHECK(m.p[m.n - 1] == 'h');
+    CHECK(memmem(m.p, m.n, "?100", 4) != NULL);   /* some mouse mode set */
+    CHECK(memmem(m.p, m.n, "%", 1) == NULL);      /* no unexpanded terminfo */
+  } else {
+    CHECK(m.n == 0);
+  }
+  buf_free(&m);
+  buf off = {0};
+  cap_mouse(&off, 0);
+  if (caps_has_mouse()) {
+    CHECK(off.n > 0);
+    CHECK(off.p[off.n - 1] == 'l'); /* and cleared again on the way out */
+  } else {
+    CHECK(off.n == 0);
+  }
+  buf_free(&off);
 }
 
 static void test_pane_id(void) {
@@ -1426,6 +1450,20 @@ static void test_tty_key_decode(void) {
     {"a", TTY_KEY_CHAR},
     {"\033[Z", TTY_KEY_OTHER},   /* shift-tab: not a navigation key */
     {"\033x", TTY_KEY_OTHER},    /* Alt+x: not a lone ESC */
+
+    /* Mouse reports. The wheel is buttons 64/65 in both encodings; a click
+       (button 0) is not a scroll key and must not reach the prompt. */
+    {"\033[<64;10;5M", TTY_KEY_WHEEL_UP},     /* SGR 1006 */
+    {"\033[<65;10;5M", TTY_KEY_WHEEL_DOWN},
+    {"\033[<68;10;5M", TTY_KEY_WHEEL_UP},     /* shift+wheel: same notch */
+    {"\033[<80;10;5M", TTY_KEY_WHEEL_UP},     /* ctrl+wheel */
+    {"\033[<0;10;5M", TTY_KEY_OTHER},         /* left click: dropped */
+    {"\033[<0;10;5m", TTY_KEY_OTHER},         /* release: dropped */
+    {"\033[<35;10;5M", TTY_KEY_OTHER},        /* motion: dropped */
+    {"\033[<64;5M", TTY_KEY_OTHER},           /* malformed: missing field */
+    {"\033[M\x60\x21\x21", TTY_KEY_WHEEL_UP},   /* X10: 64 - 32 */
+    {"\033[M\x61\x21\x21", TTY_KEY_WHEEL_DOWN}, /* X10 */
+    {"\033[M\x20\x21\x21", TTY_KEY_OTHER},      /* X10 click */
   };
   for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
     const unsigned char *s = (const unsigned char *)cases[i].seq;

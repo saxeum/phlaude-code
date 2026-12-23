@@ -61,7 +61,8 @@ void prompt_done(const char *text);
 ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs);
 
 /* Non-blocking key poll during a turn: returns 1 for a lone ESC (cancel).
-   End/PageUp/PageDown move the scroll viewport and return 0. */
+   PageUp/PageDown, the wheel and Up/Down move the scroll viewport and return
+   0. */
 int ui_poll_key(int timeout_ms);
 
 /* Strip escape sequences from a line read without the editor (piped stdin). */

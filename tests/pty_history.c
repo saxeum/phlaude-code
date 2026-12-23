@@ -40,6 +40,11 @@
 #define BACKSPACE "\177"
 #define BP_BEGIN "\033[200~"
 #define BP_END "\033[201~"
+#define WHEEL_UP "\033[<64;5;5M"    /* SGR 1006: button 64 is the up notch */
+#define WHEEL_DOWN "\033[<65;5;5M"
+/* The X10 encoding tmux/screen use: `ESC [ M`, then the button and both
+   coordinates each one byte biased by 32 (64 + 32). */
+#define WHEEL_UP_X10 "\033[M\x60\x21\x21"
 
 static int fails;
 
@@ -229,6 +234,116 @@ static int paste_block(const char *stubdir) {
   return ok;
 }
 
+/* Read the text painted on the transcript's first row (the last full frame
+   the view drew). The view repaints from row 1 with a CUP per row, so the top
+   line is a proxy for the scroll position: it changes when the wheel or an
+   arrow moves the viewport and, crucially, does not change when a click or a
+   stray byte is (correctly) ignored. Returns the row's text with escapes
+   stripped. */
+static void top_row(const char *stream, char *out, size_t cap) {
+  out[0] = 0;
+  const char *last = NULL;
+  for (const char *q = stream; (q = strstr(q, "\033[1;1H")) != NULL; q++)
+    last = q;
+  if (!last) return;
+  const char *p = strstr(last, "\033[K");
+  if (!p) return;
+  p += 3;
+  size_t n = 0;
+  for (; *p && n + 1 < cap; p++) {
+    if (*p == 27 && p[1] == '[') {
+      /* Skip the whole CSI: ESC, `[`, any parameter bytes, then the final
+         byte in 0x40..0x7e (`[` itself is in that range, so start the scan
+         one byte later or the digits of `ESC[2m` would leak as text). */
+      p += 2;
+      while (*p && (*p < '@' || *p > '~')) p++;
+      continue;
+    }
+    out[n++] = *p;
+  }
+  out[n] = 0;
+  while (n && out[n - 1] == ' ') out[--n] = 0;
+}
+
+/* Fill the view with a /head dump (taller than the 6-row viewport), optionally
+   scroll `pre` first, then send `keys`, and check whether the transcript's top
+   row moved. Returns 1 on match.
+
+   The two-phase shape is deliberate. Up/Down at the live end recall history,
+   so the arrow cases pre-scroll with a wheel notch to leave follow first; the
+   test then requires that pre-scroll to have moved the view, so an arrow case
+   can no longer pass without a working wheel behind it. `want_different` is 0
+   for the negative cases (a click must leave the view exactly where it was). */
+static int scrolls(const char *pre, const char *keys, const char *stubdir,
+                   const char *term, int want_different) {
+  struct winsize ws = {0};
+  ws.ws_row = 10; /* short, so the /head dump overflows the 6-row viewport */
+  ws.ws_col = 60;
+  int master;
+  pid_t p = forkpty(&master, NULL, NULL, &ws);
+  if (p < 0) {
+    perror("forkpty");
+    return 0;
+  }
+  if (p == 0) {
+    char path[1024];
+    snprintf(path, sizeof path, "PATH=%s:%s", stubdir, getenv("PATH"));
+    putenv(path);
+    putenv("HERDR_ENV=1");
+    putenv("TERM=xterm");
+    if (term) {
+      char t[64];
+      snprintf(t, sizeof t, "TERM=%s", term);
+      putenv(t);
+    }
+    putenv("OPENROUTER_API_KEY=sk-test-not-used");
+    execl(BIN, BIN, "--panes", (char *)NULL);
+    _exit(127);
+  }
+  static char before[1 << 20];
+  static char after[1 << 20];
+  before[0] = 0;
+  settle(master, before, sizeof before, 0.6, 8.0);      /* boot */
+  (void)!write(master, "/head\n", 6);                   /* taller than the view */
+  settle(master, before, sizeof before, 0.6, 8.0);
+  char top0[128];
+  top_row(before, top0, sizeof top0);
+
+  int ok = 1;
+  const char *from = top0;
+  if (pre && *pre) {                                    /* leave the live end */
+    (void)!write(master, pre, strlen(pre));
+    settle(master, before, sizeof before, 0.6, 8.0);
+    char top1[128];
+    top_row(before, top1, sizeof top1);
+    if (!strcmp(top0, top1)) ok = 0; /* the pre-scroll itself must move */
+    from = top1;
+  }
+  /* Seed `after` with the pre-scroll stream so a key that draws nothing
+     leaves the last frame unchanged, which is exactly the negative case. */
+  memcpy(after, before, strlen(before) + 1);
+  (void)!write(master, keys, strlen(keys));
+  settle(master, after, sizeof after, 0.5, 5.0);
+  char top2[128];
+  top_row(after, top2, sizeof top2);
+  int moved = strcmp(from, top2) != 0;
+  ok = ok && (want_different ? moved : !moved);
+
+  (void)!write(master, "\025", 1);                      /* ^U */
+  usleep(100000);
+  (void)!write(master, "exit\n", 5);
+  settle(master, after, sizeof after, 0.4, 5.0);
+  int status = 0;
+  for (int i = 0; i < 50 && waitpid(p, &status, WNOHANG) == 0; i++)
+    usleep(100000);
+  if (!WIFEXITED(status)) {
+    kill(p, SIGTERM);
+    waitpid(p, NULL, 0);
+  }
+  close(master);
+  return ok;
+}
+
 /* One pty case: optionally seed /context then /reset (the history tests need
    it; the editing tests do not), then send `keys`, and return 1 if `want`
    shows up in the stream after the keys. */
@@ -348,6 +463,36 @@ int main(void) {
   /* A pasted multi-line block must land whole, with no early submit. */
   if (!paste_block(stubdir)) {
     fprintf(stderr, "FAIL a pasted block must not submit at the first newline\n");
+    fails++;
+  }
+
+  /* The scroll view: a wheel notch moves the transcript, and Up/Down do too
+     once scrolled back. A click is not a scroll key, so the view must not
+     move for one. Each case fills the view with a /head dump first. */
+  if (!scrolls(NULL, WHEEL_UP, stubdir, NULL, 1)) {
+    fprintf(stderr, "FAIL one wheel-up notch should scroll the transcript\n");
+    fails++;
+  }
+  if (!scrolls(WHEEL_UP WHEEL_UP, WHEEL_DOWN, stubdir, NULL, 1)) {
+    fprintf(stderr, "FAIL a wheel-down notch should scroll back down\n");
+    fails++;
+  }
+  if (!scrolls(WHEEL_UP, ARROW_UP, stubdir, NULL, 1)) {
+    fprintf(stderr, "FAIL Up should scroll back a row once scrolled\n");
+    fails++;
+  }
+  if (!scrolls(WHEEL_UP WHEEL_UP WHEEL_UP, ARROW_DOWN, stubdir, NULL, 1)) {
+    fprintf(stderr, "FAIL Down should scroll forward a row once scrolled\n");
+    fails++;
+  }
+  if (!scrolls(NULL, "\033[<0;5;5M", stubdir, NULL, 0)) {
+    fprintf(stderr, "FAIL a mouse click must not scroll the transcript\n");
+    fails++;
+  }
+  /* tmux/screen advertise no `XM`: the wheel arrives in the X10 encoding and
+     the capability is spelled out as mode 1000. Same result expected. */
+  if (!scrolls(NULL, WHEEL_UP_X10, stubdir, "tmux-256color", 1)) {
+    fprintf(stderr, "FAIL an X10 wheel notch should scroll (tmux/screen)\n");
     fails++;
   }
 
