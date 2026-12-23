@@ -112,9 +112,13 @@ upstreams that serve it (or to empty for OpenRouter's auto-routing).
 
 ESC interrupts a turn and returns to the prompt; Up/Down walk earlier queries.
 Interactive sessions use the alternate screen with an application-owned
-transcript viewport: PageUp/PageDown scroll through it and End returns to the
-live output (at the prompt, End also moves the caret once you are at the
-bottom). Each turn ends with a footer reporting tokens, cache hit rate, cost,
+transcript viewport: PageUp/PageDown scroll a page at a time, the mouse wheel
+scrolls a few lines a notch, and Up/Down scroll a line at a time once you are
+scrolled back (at the live end they recall history again). End returns to the
+live output, and at the prompt End moves the caret once you are at the bottom.
+Mouse reporting is on for the wheel, so hold **Shift** to select text the
+terminal would otherwise claim. Each turn ends with a footer reporting tokens,
+cache hit rate, cost,
 context and speed. A spinner leads the footer's folder line and lights while a turn is
 working — streaming or running a tool — resting on a dim dot when idle. The
 same line ends with the session's short tag (the id's first 8 hex), so a pane
@@ -352,10 +356,11 @@ Off unless asked for, and a no-op outside [Herdr](https://github.com/herdrdev/he
   things routed away. The conversation pane keeps its own layout and the pinned
   footer stays put; `script` and piping keep working, and leaving fullscreen
   prints the transcript back to the main screen's scrollback.
-- **The keyboard is never handed away.** Up/Down recall history, Left/Right /
-  Home/End (and `^A`/`^E`) move a real caret, ESC interrupts a running command,
-  `^C` cancels — all the same editor as the non-pane prompt, so the pane view is
-  not a special case.
+- **The keyboard is never handed away.** Up/Down recall history (or scroll the
+  transcript when you are scrolled back), Left/Right / Home/End (and `^A`/`^E`)
+  move a real caret, the wheel and PageUp/PageDown scroll the viewport, ESC
+  interrupts a running command, `^C` cancels — all the same editor as the
+  non-pane prompt, so the pane view is not a special case.
 - **It's just a FIFO and `cat`.** No terminal gymnastics. Each side pane runs
   `/bin/cat` on a FIFO that `phlaude` writes (the absolute path dodges a shadowing
   `cat` alias). Kept honest by `make test-pty`, which drives the real binary on a
