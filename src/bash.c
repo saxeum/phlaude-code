@@ -218,7 +218,7 @@ static void echo_filtered(int *state, const char *s, size_t n) {
   }
   if (o.n) {
     if (panes_active()) panes_tool(o.p, o.n);
-    else (void)!write(1, o.p, o.n);
+    else out_write(1, o.p, o.n);
   }
   buf_free(&o);
 }
@@ -277,8 +277,7 @@ int run_program(char *const argv[], int argv_is_bash, long async_ms,
 
   for (;;) {
     drain_to(fd, b, sizeof b, &nl, &ef);
-    int esc = 0;
-    if (key_poll(0, &esc) && esc) g_cancel = 1;
+    if (ui_poll_key(0)) g_cancel = 1;
     if (g_cancel) {
       interrupted = 1;
       break;

@@ -15,6 +15,7 @@
 #include <wchar.h>
 
 #include "tty.h"
+#include "util.h"
 
 static int g_cbreak;
 static struct termios g_tio;
@@ -151,20 +152,106 @@ void tty_cooked(void) {
   signal(SIGINT, SIG_DFL);
 }
 
-/* Consume one pending key, if any. ESC sets *esc. Returns 1 if consumed.
-   During a turn the keyboard is a single control: typeahead is discarded, so
-   a stray key cannot leak into the next prompt. */
-int key_poll(int timeout_ms, int *esc) {
-  if (!isatty(0)) return 0;
-  struct pollfd p;
-  p.fd = 0;
-  p.events = POLLIN;
-  p.revents = 0;
-  if (poll(&p, 1, timeout_ms) <= 0) return 0;
-  unsigned char c;
-  if (read(0, &c, 1) != 1) return 0;
-  if (c == 27) *esc = 1;
-  return 1;
+/* Read one byte, waiting up to timeout_ms (-1 blocks). Returns 1 on a byte,
+   0 on timeout, -1 on EOF/error, -2 on EINTR. */
+static int read_byte(int timeout_ms, unsigned char *c) {
+  struct pollfd p = {0, POLLIN, 0};
+  int pr = poll(&p, 1, timeout_ms);
+  if (pr < 0) return errno == EINTR ? -2 : -1;
+  if (pr == 0) return 0;
+  ssize_t n = read(0, c, 1);
+  if (n == 1) return 1;
+  if (n < 0 && errno == EINTR) return -2;
+  return -1;
+}
+
+static int csi_num(const unsigned char *s, size_t n) {
+  size_t i = 2; /* after ESC [ */
+  int v = 0, any = 0;
+  while (i < n && s[i] >= '0' && s[i] <= '9') {
+    v = v * 10 + (s[i] - '0');
+    i++;
+    any = 1;
+  }
+  return any ? v : 0;
+}
+
+/* Map a complete, already-read key sequence to a key. `s[0]` is either ESC
+   (a sequence: ESC alone, CSI ... or SS3 ...) or a plain byte. Split out from
+   tty_read_key() so the mapping is pure and unit-testable without a tty: this
+   is what keeps End/PageUp/PageDown from being mistaken for a lone ESC. */
+tty_key tty_decode(const unsigned char *s, size_t n) {
+  if (!n) return TTY_KEY_NONE;
+  if (s[0] != 27) return TTY_KEY_CHAR;
+  if (n == 1) return TTY_KEY_ESC; /* a real ESC: nothing followed it */
+  if (s[1] != '[' && s[1] != 'O') return TTY_KEY_OTHER; /* Alt+key, etc. */
+  size_t fin_i = n - 1;
+  unsigned char fin = s[fin_i];
+  if (s[1] == 'O') { /* SS3: a single final byte */
+    if (fin == 'A') return TTY_KEY_UP;
+    if (fin == 'B') return TTY_KEY_DOWN;
+    if (fin == 'C') return TTY_KEY_RIGHT;
+    if (fin == 'D') return TTY_KEY_LEFT;
+    if (fin == 'H') return TTY_KEY_HOME;
+    if (fin == 'F') return TTY_KEY_END;
+    return TTY_KEY_OTHER;
+  }
+  if (fin == '~') {
+    int pnum = csi_num(s, n);
+    if (pnum == 1 || pnum == 7) return TTY_KEY_HOME;
+    if (pnum == 4 || pnum == 8) return TTY_KEY_END;
+    if (pnum == 5) return TTY_KEY_PGUP;
+    if (pnum == 6) return TTY_KEY_PGDN;
+    if (pnum == 200) return TTY_KEY_PASTE_BEGIN;
+    if (pnum == 201) return TTY_KEY_PASTE_END;
+    return TTY_KEY_OTHER;
+  }
+  if (fin == 'A') return TTY_KEY_UP;
+  if (fin == 'B') return TTY_KEY_DOWN;
+  if (fin == 'C') return TTY_KEY_RIGHT;
+  if (fin == 'D') return TTY_KEY_LEFT;
+  if (fin == 'H') return TTY_KEY_HOME;
+  if (fin == 'F') return TTY_KEY_END;
+  return TTY_KEY_OTHER;
+}
+
+/* Read one key from the terminal, collecting an escape sequence whole so a
+   navigation key (End/PageUp/PageDown/arrow) is never mistaken for a lone
+   ESC. Only an ESC with nothing behind it is TTY_KEY_ESC. */
+tty_key tty_read_key(int timeout_ms, unsigned char *ch) {
+  if (!isatty(0)) return TTY_KEY_NONE;
+  unsigned char c = 0;
+  int r = read_byte(timeout_ms, &c);
+  if (r == -2) return TTY_KEY_INTR;
+  if (r == 0) return TTY_KEY_NONE;
+  if (r < 0) return TTY_KEY_EOF;
+  if (c != 27) {
+    if (ch) *ch = c;
+    return TTY_KEY_CHAR;
+  }
+
+  unsigned char seq[16];
+  size_t n = 0;
+  seq[n++] = 27;
+  r = read_byte(40, &c);
+  if (r <= 0) return TTY_KEY_ESC; /* nothing followed: a real ESC */
+  seq[n++] = c;
+  if (c == '[' || c == 'O') {
+    if (c == 'O') { /* SS3: one final byte */
+      r = read_byte(40, &c);
+      if (r <= 0) return TTY_KEY_OTHER;
+      seq[n++] = c;
+    } else { /* CSI: parameters then a final byte in 0x40..0x7e */
+      for (;;) {
+        if (n >= sizeof seq) return TTY_KEY_OTHER;
+        r = read_byte(40, &c);
+        if (r <= 0) return TTY_KEY_OTHER;
+        seq[n++] = c;
+        if (c >= 0x40 && c <= 0x7e) break;
+      }
+    }
+  }
+  return tty_decode(seq, n);
 }
 
 /* Decide once whether to colour. Respect the two conventions a colour
@@ -179,14 +266,25 @@ int tty_want_color(void) {
   return 1;
 }
 
-/* fprintf to stderr wrapped in a colour (NULL = none). */
+/* fprintf to stderr wrapped in a colour (NULL = none). Routed through
+   out_write so fullscreen mode captures it in the transcript view. */
 void ewf(const char *color, const char *fmt, ...) {
-  if (color) fputs(color, stderr);
-  va_list ap;
+  buf b = {0};
+  if (color) buf_adds(&b, color);
+  va_list ap, ap2;
   va_start(ap, fmt);
-  vfprintf(stderr, fmt, ap);
+  va_copy(ap2, ap);
+  int n = vsnprintf(NULL, 0, fmt, ap2);
+  va_end(ap2);
+  if (n > 0) {
+    buf_reserve(&b, b.n + (size_t)n + 1);
+    vsnprintf(b.p + b.n, (size_t)n + 1, fmt, ap);
+    b.n += (size_t)n;
+  }
   va_end(ap);
-  if (color) fputs(C_RST, stderr);
+  if (color) buf_adds(&b, C_RST);
+  out_write(2, b.p, b.n);
+  buf_free(&b);
 }
 
 /* One machine for the escape sequences a careless or hostile program can emit:

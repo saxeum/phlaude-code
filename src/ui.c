@@ -14,6 +14,7 @@
 #include "session.h"
 #include "tty.h"
 #include "ui.h"
+#include "view.h"
 #include "util.h"
 
 /* ------------------------------------------------- pinned status bar
@@ -24,8 +25,9 @@
    request and tool run, so the numbers move during a turn instead of only at
    the end. Everything degrades to the old inline layout when not pinned (no
    tty, a pipe, or a terminal too short). */
-#define ST_FOOT_ROWS 3 /* the footer's own lines */
+#define ST_FOOT_ROWS UI_FOOT_ROWS /* the footer's own lines */
 static int g_pinned;
+static int g_full; /* alternate-screen transcript viewport is active */
 static const FooterStats *g_last_fs; /* current stats, for a resize redraw */
 /* A braille spinner for the first footer cell. It spins only while a turn is
    busy (streaming or running a tool), so the bar doubles as a "working" light;
@@ -98,6 +100,30 @@ static void clip_line(buf *dst, const char *s, size_t n, int width) {
    around it so a stream mid-write keeps its place. Lines are hard-clipped to
    the width so the bar can never wrap into itself or scroll the screen. */
 static void draw_footer_bar(const FooterStats *fs) {
+  if (g_full) {
+    buf b = {0}, ft = {0};
+    int width = term_width();
+    buf_adds(&ft, C_DIM);
+    footer_text(&ft, fs);
+    cap_sc(&b);
+    cap_rmam(&b);
+    int row = term_rows() - ST_FOOT_ROWS;
+    for (size_t i = 0, start = 0; i <= ft.n; i++) {
+      if (i < ft.n && ft.p[i] != '\n') continue;
+      cap_cup(&b, row, 0);
+      cap_el(&b);
+      clip_line(&b, ft.p + start, i - start, width);
+      row++;
+      start = i + 1;
+    }
+    buf_free(&ft);
+    buf_adds(&b, C_RST);
+    cap_smam(&b);
+    cap_rc(&b);
+    write(1, b.p, b.n);
+    buf_free(&b);
+    return;
+  }
   buf b = {0};
   int now = st_tx_bottom();
   int moved = g_last_bottom >= 0 && g_last_bottom != now;
@@ -154,6 +180,15 @@ static void draw_footer_bar(const FooterStats *fs) {
 
 void status_init(const FooterStats *fs) {
   if (!g_ui) return;
+  g_last_fs = fs;
+  if (caps_has_altscreen() && view_start()) {
+    g_full = 1;
+    g_pinned = 1;
+    atexit(status_fini);
+    view_render();
+    draw_footer_bar(fs);
+    return;
+  }
   if (term_rows() < ST_FOOT_ROWS + 5) return; /* too short to pin */
   caps_init();
   if (!caps_has_csr()) return; /* no scroll region: keep the inline layout */
@@ -169,6 +204,12 @@ void status_init(const FooterStats *fs) {
 }
 
 void status_fini(void) {
+  if (g_full) {
+    g_full = 0;
+    g_pinned = 0;
+    view_stop();
+    return;
+  }
   if (!g_pinned) return;
   g_pinned = 0;
   buf b = {0};
@@ -217,6 +258,11 @@ void status_tick(void) {
    the window instead of stranding dead rows below it until the next Enter. */
 static void status_on_resize(void) {
   if (!g_pinned || !g_last_fs) return;
+  if (g_full) {
+    view_render();
+    draw_footer_bar(g_last_fs);
+    return;
+  }
   /* Shrunk below the pinning threshold: there is no room for a bar and a
      transcript. Release the scroll region (full screen again) and drop the
      pin, so the transcript flows normally rather than into a 1-row region.
@@ -413,8 +459,7 @@ void footer_put(const FooterStats *fs) {
   footer_text(&b, fs);
   buf_adds(&b, C_RST);
   buf_addc(&b, '\n');
-  fwrite(b.p, 1, b.n, stderr);
-  fflush(stderr);
+  out_write(2, b.p, b.n);
   buf_free(&b);
 }
 
@@ -423,6 +468,18 @@ void footer_put(const FooterStats *fs) {
    the footer exists: anything typed after that lands on the prompt line. */
 void draw_prompt(const FooterStats *fs) {
   buf b = {0};
+  if (g_full) {
+    view_render();
+    cap_cup(&b, term_rows() - ST_FOOT_ROWS - 1, 0);
+    cap_el(&b);
+    buf_adds(&b, C_USER);
+    buf_adds(&b, "> ");
+    buf_adds(&b, C_RST);
+    write(1, b.p, b.n);
+    buf_free(&b);
+    draw_footer_bar(fs);
+    return;
+  }
   if (g_pinned) {
     /* the prompt sits on the last row of the scroll region; the footer is a
        fixed bar below it and is refreshed separately */
@@ -552,6 +609,11 @@ static void row_span(const char *text, size_t len, const size_t *starts,
    footer below alone); inline climbs to the block top and clears to the end
    of the screen, since nothing is drawn below an inline prompt. */
 static void prompt_rewind(void) {
+  if (g_full) {
+    view_render();
+    g_pblock_top = -1;
+    return;
+  }
   buf b = {0};
   if (g_pinned) {
     int region = st_tx_bottom();
@@ -583,8 +645,7 @@ void prompt_done(const char *text) {
   buf_adds(&b, C_RST);
   buf_adds(&b, text);
   buf_addc(&b, '\n');
-  fflush(stdout);
-  (void)!write(1, b.p, b.n);
+  out_write(1, b.p, b.n);
   buf_free(&b);
 }
 
@@ -599,6 +660,7 @@ static void prompt_redraw(const char *text, size_t len, size_t cur_bytes,
   size_t *starts = NULL;
   int rows = prompt_layout(text, len, cur_bytes, avail, &cr, &cc, &starts);
 
+  if (g_full) view_render();
   buf b = {0};
   /* Autowrap off while painting: should the terminal measure a glyph wider
      than wcwidth did (its Unicode tables are its own), the row clips at the
@@ -700,9 +762,11 @@ ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs) {
       status_on_resize();
       prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
     }
-    unsigned char c;
-    if (read(0, &c, 1) != 1) {
-      if (errno == EINTR) continue; /* SIGWINCH (or a signal): loop, redraw */
+    unsigned char c = 0;
+    tty_key k = tty_read_key(-1, &c);
+    if (k == TTY_KEY_INTR) continue; /* SIGWINCH (or a signal): redraw */
+    if (k == TTY_KEY_NONE) continue;
+    if (k == TTY_KEY_EOF) {
       paste_mode(0);
       tty_cooked();
       buf_free(&b);
@@ -710,22 +774,105 @@ ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs) {
       return -1;
     }
 
-    if (in_paste && c != 0x1b) { /* a pasted block: literal bytes, no redraw */
-      /* Newlines arrive as LF or CRLF; keep one '\n'. Other control bytes
-         (a stray escape's tail, a bell) are dropped, like sanitize_line. */
-      if (c == '\r') {
-        buf_insert(&b, cur, '\n');
-        cur++;
-        last_cr = 1;
-      } else if (c == '\n') {
-        if (!last_cr) { buf_insert(&b, cur, '\n'); cur++; }
-        last_cr = 0;
+    if (in_paste) { /* a pasted block: literal bytes, no redraw */
+      if (k == TTY_KEY_PASTE_END) {
+        in_paste = 0;
+        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      } else if (k == TTY_KEY_CHAR) {
+        /* Newlines arrive as LF or CRLF; keep one '\n'. Other control bytes
+           (a stray escape's tail, a bell) are dropped, like sanitize_line. */
+        if (c == '\r') {
+          buf_insert(&b, cur, '\n');
+          cur++;
+          last_cr = 1;
+        } else if (c == '\n') {
+          if (!last_cr) { buf_insert(&b, cur, '\n'); cur++; }
+          last_cr = 0;
+        } else {
+          if (c == '\t' || c >= 0x20) { buf_insert(&b, cur, (char)c); cur++; }
+          last_cr = 0;
+        }
       } else {
-        if (c == '\t' || c >= 0x20) { buf_insert(&b, cur, (char)c); cur++; }
-        last_cr = 0;
+        last_cr = 0; /* inside a paste, a stray escape is not a key */
       }
       continue;
     }
+    if (k == TTY_KEY_PASTE_BEGIN) {
+      in_paste = 1;
+      continue;
+    }
+    if (k == TTY_KEY_PGUP || k == TTY_KEY_PGDN) {
+      if (g_full) {
+        view_page(k == TTY_KEY_PGUP ? -1 : 1);
+        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      }
+      continue;
+    }
+    if (k == TTY_KEY_END) {
+      if (g_full && view_scrolled()) {
+        view_bottom();
+        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      } else {
+        cur = b.n;
+        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      }
+      continue;
+    }
+    if (k == TTY_KEY_ESC) { /* a lone ESC: clear the line */
+      b.n = 0;
+      cur = 0;
+      prompt_redraw("", 0, 0, fs);
+      continue;
+    }
+    if (k == TTY_KEY_UP || k == TTY_KEY_DOWN) { /* walk the history */
+      int want_up = k == TTY_KEY_UP;
+      if (want_up && g_nhist) {
+        if (hist < 0) { /* keep the half-typed line for when we come back */
+          buf_free(&draft);
+          draft = (buf){0};
+          buf_add(&draft, b.p ? b.p : "", b.n);
+          hist = g_nhist - 1;
+        } else if (hist > 0) {
+          hist--;
+        }
+        buf_free(&b);
+        b = (buf){0};
+        buf_adds(&b, g_hist[hist]);
+        cur = b.n;
+        prompt_redraw(b.p, b.n, cur, fs);
+      } else if (!want_up && hist >= 0) {
+        hist++;
+        if (hist >= g_nhist) hist = -1;
+        buf_free(&b);
+        b = (buf){0};
+        if (hist < 0) buf_copy(&b, &draft);
+        else buf_adds(&b, g_hist[hist]);
+        cur = b.n;
+        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      }
+      continue;
+    }
+    if (k == TTY_KEY_RIGHT && cur < b.n) { /* Right: one glyph */
+      size_t n = cur + 1;
+      while (n < b.n && ((unsigned char)b.p[n] & 0xC0) == 0x80) n++;
+      cur = n;
+      prompt_redraw(b.p, b.n, cur, fs);
+      continue;
+    }
+    if (k == TTY_KEY_LEFT && cur) { /* Left: one glyph */
+      size_t n = cur - 1;
+      while (n > 0 && ((unsigned char)b.p[n] & 0xC0) == 0x80) n--;
+      cur = n;
+      prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      continue;
+    }
+    if (k == TTY_KEY_HOME) { /* Home */
+      cur = 0;
+      prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
+      continue;
+    }
+    if (k != TTY_KEY_CHAR) continue; /* any other sequence is dropped */
+
     if (c == '\n' || c == '\r') {
       break; /* prompt_done() draws the committed line and its newline */
     }
@@ -759,90 +906,6 @@ ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs) {
     }
     if (c == 0x01) { cur = 0; prompt_redraw(b.p ? b.p : "", b.n, cur, fs); continue; }       /* ^A home */
     if (c == 0x05) { cur = b.n; prompt_redraw(b.p ? b.p : "", b.n, cur, fs); continue; }     /* ^E end */
-    if (c == 0x1b) { /* ESC, and the CSI/SS3 sequences that begin with it */
-      /* Read exactly one sequence so back-to-back keys (ESC[A ESC[A) are not
-         swallowed: the second byte decides. A final byte in 0x40..0x7e ends
-         it; a parameter byte keeps the read going until the final arrives. */
-      unsigned char s[8] = {0};
-      int got = 0, fin = -1, par = 0;
-      struct pollfd p = {0, POLLIN, 0};
-      while (got < 2 && poll(&p, 1, 40) > 0 && read(0, &s[got], 1) == 1) got++;
-      if (got == 2 && (s[0] == '[' || s[0] == 'O')) {
-        int b = s[1];
-        if (b >= 0x40 && b <= 0x7e) {
-          fin = b;
-        } else { /* parameter byte(s): count what we have, read to the final */
-          if (b >= '0' && b <= '9') par = b - '0';
-          while (got < (int)sizeof s && poll(&p, 1, 40) > 0 &&
-                 read(0, &s[got], 1) == 1) {
-            int d = s[got++];
-            if (d >= 0x40 && d <= 0x7e) { fin = d; break; }
-            if (d >= '0' && d <= '9') par = par * 10 + (d - '0');
-          }
-        }
-      }
-
-      int home = fin == 'H' || (fin == '~' && (par == 1 || par == 7));
-      int end_ = fin == 'F' || (fin == '~' && (par == 4 || par == 8));
-
-      if (fin == '~' && par == 200) { /* begin bracketed paste */
-        in_paste = 1;
-      } else if (fin == '~' && par == 201) { /* end: redraw the whole block */
-        in_paste = 0;
-        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
-      } else if (in_paste) {
-        /* inside a paste, a stray escape is not a key: drop it */
-        last_cr = 0;
-      } else if (got == 1) { /* a lone ESC: clear the line */
-        b.n = 0;
-        cur = 0;
-        prompt_redraw("", 0, 0, fs);
-      } else if (fin == 'A' || fin == 'B') { /* Up/Down: walk the history */
-        int want_up = fin == 'A';
-        if (want_up && g_nhist) {
-          if (hist < 0) { /* keep the half-typed line for when we come back */
-            buf_free(&draft);
-            draft = (buf){0};
-            buf_add(&draft, b.p ? b.p : "", b.n);
-            hist = g_nhist - 1;
-          } else if (hist > 0) {
-            hist--;
-          }
-          buf_free(&b);
-          b = (buf){0};
-          buf_adds(&b, g_hist[hist]);
-          cur = b.n;
-          prompt_redraw(b.p, b.n, cur, fs);
-        } else if (!want_up && hist >= 0) {
-          hist++;
-          if (hist >= g_nhist) hist = -1;
-          buf_free(&b);
-          b = (buf){0};
-          if (hist < 0) buf_copy(&b, &draft);
-          else buf_adds(&b, g_hist[hist]);
-          cur = b.n;
-          prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
-        }
-      } else if (fin == 'C' && cur < b.n) { /* Right: one glyph */
-        size_t n = cur + 1;
-        while (n < b.n && ((unsigned char)b.p[n] & 0xC0) == 0x80) n++;
-        cur = n;
-        prompt_redraw(b.p, b.n, cur, fs);
-      } else if (fin == 'D' && cur) { /* Left: one glyph */
-        size_t n = cur - 1;
-        while (n > 0 && ((unsigned char)b.p[n] & 0xC0) == 0x80) n--;
-        cur = n;
-        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
-      } else if (home) { /* Home */
-        cur = 0;
-        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
-      } else if (end_) { /* End */
-        cur = b.n;
-        prompt_redraw(b.p ? b.p : "", b.n, cur, fs);
-      }
-      /* any other sequence is dropped: an arrow key must never reach the line */
-      continue;
-    }
     if (c >= 0x20) { /* printable: insert at the caret */
       buf_insert(&b, cur, (char)c);
       cur++;
@@ -863,6 +926,20 @@ ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs) {
   ptrdiff_t len = (ptrdiff_t)b.n;
   buf_free(&b);
   return len;
+}
+
+/* Non-blocking key handling during a turn: a lone ESC cancels, while the
+   scroll keys move the transcript viewport and never interrupt output. */
+int ui_poll_key(int timeout_ms) {
+  unsigned char ch = 0;
+  tty_key k = tty_read_key(timeout_ms, &ch);
+  if (k == TTY_KEY_NONE || k == TTY_KEY_INTR) return 0;
+  if (k == TTY_KEY_ESC) return 1;
+  if (!g_full) return 0;
+  if (k == TTY_KEY_PGUP) view_page(-1);
+  else if (k == TTY_KEY_PGDN) view_page(1);
+  else if (k == TTY_KEY_END) view_bottom();
+  return 0;
 }
 
 /* ------------------------------------------------------------- /context */
@@ -889,8 +966,7 @@ void context_report(const FooterStats *fs, int nmsgs, const CtxEvictPreview *pv)
   if (!fs->ptok) {
     buf_adds(&b, "no request yet; the numbers appear after the first turn\n");
     buf_adds(&b, C_RST);
-    fwrite(b.p, 1, b.n, stderr);
-    fflush(stderr);
+    out_write(2, b.p, b.n);
     buf_free(&b);
     return;
   }
@@ -928,7 +1004,6 @@ void context_report(const FooterStats *fs, int nmsgs, const CtxEvictPreview *pv)
   }
 
   buf_adds(&b, C_RST);
-  fwrite(b.p, 1, b.n, stderr);
-  fflush(stderr);
+  out_write(2, b.p, b.n);
   buf_free(&b);
 }

@@ -111,8 +111,11 @@ upstreams that serve it (or to empty for OpenRouter's auto-routing).
 | `--` | end of options; the rest is the prompt |
 
 ESC interrupts a turn and returns to the prompt; Up/Down walk earlier queries.
-Each turn ends with a footer reporting tokens, cache hit rate, cost, context and
-speed. A spinner leads the footer's folder line and lights while a turn is
+Interactive sessions use the alternate screen with an application-owned
+transcript viewport: PageUp/PageDown scroll through it and End returns to the
+live output (at the prompt, End also moves the caret once you are at the
+bottom). Each turn ends with a footer reporting tokens, cache hit rate, cost,
+context and speed. A spinner leads the footer's folder line and lights while a turn is
 working — streaming or running a tool — resting on a dim dot when idle. The
 same line ends with the session's short tag (the id's first 8 hex), so a pane
 can be matched to the session it is attached to at a glance.
@@ -346,9 +349,9 @@ Off unless asked for, and a no-op outside [Herdr](https://github.com/herdrdev/he
   pane in real time via a FIFO, so a slow command shows progress instead of
   appearing to hang.
 - **It doesn't fight the terminal.** Reasoning and tool output are the *only*
-  things routed away. The conversation pane keeps its own layout, the pinned
-  footer stays put, and because nothing rewrites the transcript, native search,
-  copy, `script`, and piping all keep working.
+  things routed away. The conversation pane keeps its own layout and the pinned
+  footer stays put; `script` and piping keep working, and leaving fullscreen
+  prints the transcript back to the main screen's scrollback.
 - **The keyboard is never handed away.** Up/Down recall history, Left/Right /
   Home/End (and `^A`/`^E`) move a real caret, ESC interrupts a running command,
   `^C` cancels — all the same editor as the non-pane prompt, so the pane view is
@@ -399,6 +402,7 @@ make test-pty   # drive the real binary on a pty (Up/Down history, caret)
 | `src/sha256.c` | SHA-256, for the OSC 7577 resume-report MAC |
 | `src/ctx.c` | context eviction under a token budget |
 | `src/ui.c`, `src/tty.c` | footer, prompt, history, line editor, styling |
+| `src/view.c` | fullscreen transcript store, wrapping and scroll viewport |
 | `src/panes.c` | the Herdr pane view |
 | `tests/` | unit, asan and pty suites |
 | `tools/brave` | small Brave Search client the tool can call |

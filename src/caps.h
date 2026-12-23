@@ -31,6 +31,7 @@ void caps_init(void);
 int caps_has_csr(void);    /* the terminal can set a scroll region */
 int caps_has_cursor(void); /* the terminal can address the cursor and clear
                               lines (cup/el/ed); false for TERM=dumb */
+int caps_has_altscreen(void); /* the terminal can enter/leave the alternate screen */
 
 void cap_csr(buf *b, int top, int bot); /* change_scroll_region, 0-based */
 void cap_cup(buf *b, int row, int col); /* cursor_address, 0-based */
@@ -39,6 +40,8 @@ void cap_cub(buf *b, int n);            /* cursor_left n cols */
 void cap_cuf(buf *b, int n);            /* cursor_right n cols */
 void cap_el(buf *b);                    /* clr_eol */
 void cap_ed(buf *b);                    /* clr_eos */
+void cap_smcup(buf *b);                 /* enter_ca_mode */
+void cap_rmcup(buf *b);                 /* exit_ca_mode */
 void cap_sc(buf *b);                    /* save_cursor */
 void cap_rc(buf *b);                    /* restore_cursor */
 void cap_smam(buf *b);                  /* autowrap on */

@@ -7,7 +7,7 @@
 
 #include "caps.h"
 
-static int g_ready, g_has_csr, g_has_cursor, g_tried;
+static int g_ready, g_has_csr, g_has_cursor, g_has_altscreen, g_tried;
 
 void caps_init(void) {
   if (g_tried) return;
@@ -25,11 +25,16 @@ void caps_init(void) {
   g_has_cursor = g_ready && tigetstr("cup") != (char *)-1 && tigetstr("cup") &&
                  tigetstr("el") != (char *)-1 && tigetstr("el") &&
                  tigetstr("ed") != (char *)-1 && tigetstr("ed");
+  g_has_altscreen = g_ready && tigetstr("smcup") != (char *)-1 &&
+                    tigetstr("smcup") && tigetstr("rmcup") != (char *)-1 &&
+                    tigetstr("rmcup");
 }
 
 int caps_has_csr(void) { return g_has_csr; }
 
 int caps_has_cursor(void) { return g_has_cursor; }
+
+int caps_has_altscreen(void) { return g_has_altscreen; }
 
 /* tputs() emits one character at a time and has no context argument, so the
    sink is module-global for the duration of one emit. tputs also strips the
@@ -107,6 +112,8 @@ void cap_cuf(buf *b, int n) {
 }
 void cap_el(buf *b) { emit_or(b, "el", "\033[K"); }
 void cap_ed(buf *b) { emit_or(b, "ed", "\033[J"); }
+void cap_smcup(buf *b) { emit(b, "smcup"); }
+void cap_rmcup(buf *b) { emit(b, "rmcup"); }
 void cap_sc(buf *b) { emit_or(b, "sc", "\0337"); }
 void cap_rc(buf *b) { emit_or(b, "rc", "\0338"); }
 void cap_smam(buf *b) { emit_or(b, "smam", "\033[?7h"); }

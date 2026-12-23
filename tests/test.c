@@ -1401,6 +1401,43 @@ static void test_env_num_pos(void) {
   CHECK(env_num_pos("999", 5, 500) == 5);
 }
 
+static void test_tty_key_decode(void) {
+  /* The reported bug: End/PageUp/PageDown (CSI sequences) must decode as
+     navigation keys, never as a lone ESC that cancels the turn. tty_decode is
+     the pure half of the reader; drive it directly, no tty. */
+  struct { const char *seq; tty_key want; } cases[] = {
+    {"\033[5~", TTY_KEY_PGUP},
+    {"\033[6~", TTY_KEY_PGDN},
+    {"\033[F", TTY_KEY_END},     /* End: CSI F */
+    {"\033[4~", TTY_KEY_END},    /* End: the other encoding */
+    {"\033[8~", TTY_KEY_END},
+    {"\033[H", TTY_KEY_HOME},
+    {"\033[1~", TTY_KEY_HOME},
+    {"\033[7~", TTY_KEY_HOME},
+    {"\033[A", TTY_KEY_UP},
+    {"\033[B", TTY_KEY_DOWN},
+    {"\033[C", TTY_KEY_RIGHT},
+    {"\033[D", TTY_KEY_LEFT},
+    {"\033OA", TTY_KEY_UP},      /* SS3 arrows (applicaton cursor mode) */
+    {"\033OF", TTY_KEY_END},
+    {"\033[200~", TTY_KEY_PASTE_BEGIN},
+    {"\033[201~", TTY_KEY_PASTE_END},
+    {"\033", TTY_KEY_ESC},       /* a real lone ESC still cancels */
+    {"a", TTY_KEY_CHAR},
+    {"\033[Z", TTY_KEY_OTHER},   /* shift-tab: not a navigation key */
+    {"\033x", TTY_KEY_OTHER},    /* Alt+x: not a lone ESC */
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    const unsigned char *s = (const unsigned char *)cases[i].seq;
+    tty_key got = tty_decode(s, strlen((const char *)s));
+    if (got != cases[i].want) {
+      fprintf(stderr, "FAIL tty_decode(%s) = %d, want %d\n",
+              cases[i].seq + 1, (int)got, (int)cases[i].want);
+      fails++;
+    }
+  }
+}
+
 int main(void) {
   setlocale(LC_CTYPE, "C.UTF-8"); /* as chat's main() does; utf8_locale caches */
   test_buf();
@@ -1440,6 +1477,7 @@ int main(void) {
   test_providers_json();
   test_model_pick();
   test_caps();
+  test_tty_key_decode();
   test_tty_want_color();
   test_color_gate_macros();
   test_pane_id();
