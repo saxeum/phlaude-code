@@ -176,10 +176,48 @@ static int csi_num(const unsigned char *s, size_t n) {
   return any ? v : 0;
 }
 
-/* Decode one key. An ESC byte starts a sequence; the following bytes are
-   collected until the final byte, so End/PgUp/PgDn/arrows are never mistaken
-   for a lone ESC. Only a real ESC (nothing follows within the short timeout)
-   is TTY_KEY_ESC. */
+/* Map a complete, already-read key sequence to a key. `s[0]` is either ESC
+   (a sequence: ESC alone, CSI ... or SS3 ...) or a plain byte. Split out from
+   tty_read_key() so the mapping is pure and unit-testable without a tty: this
+   is what keeps End/PageUp/PageDown from being mistaken for a lone ESC. */
+tty_key tty_decode(const unsigned char *s, size_t n) {
+  if (!n) return TTY_KEY_NONE;
+  if (s[0] != 27) return TTY_KEY_CHAR;
+  if (n == 1) return TTY_KEY_ESC; /* a real ESC: nothing followed it */
+  if (s[1] != '[' && s[1] != 'O') return TTY_KEY_OTHER; /* Alt+key, etc. */
+  size_t fin_i = n - 1;
+  unsigned char fin = s[fin_i];
+  if (s[1] == 'O') { /* SS3: a single final byte */
+    if (fin == 'A') return TTY_KEY_UP;
+    if (fin == 'B') return TTY_KEY_DOWN;
+    if (fin == 'C') return TTY_KEY_RIGHT;
+    if (fin == 'D') return TTY_KEY_LEFT;
+    if (fin == 'H') return TTY_KEY_HOME;
+    if (fin == 'F') return TTY_KEY_END;
+    return TTY_KEY_OTHER;
+  }
+  if (fin == '~') {
+    int pnum = csi_num(s, n);
+    if (pnum == 1 || pnum == 7) return TTY_KEY_HOME;
+    if (pnum == 4 || pnum == 8) return TTY_KEY_END;
+    if (pnum == 5) return TTY_KEY_PGUP;
+    if (pnum == 6) return TTY_KEY_PGDN;
+    if (pnum == 200) return TTY_KEY_PASTE_BEGIN;
+    if (pnum == 201) return TTY_KEY_PASTE_END;
+    return TTY_KEY_OTHER;
+  }
+  if (fin == 'A') return TTY_KEY_UP;
+  if (fin == 'B') return TTY_KEY_DOWN;
+  if (fin == 'C') return TTY_KEY_RIGHT;
+  if (fin == 'D') return TTY_KEY_LEFT;
+  if (fin == 'H') return TTY_KEY_HOME;
+  if (fin == 'F') return TTY_KEY_END;
+  return TTY_KEY_OTHER;
+}
+
+/* Read one key from the terminal, collecting an escape sequence whole so a
+   navigation key (End/PageUp/PageDown/arrow) is never mistaken for a lone
+   ESC. Only an ESC with nothing behind it is TTY_KEY_ESC. */
 tty_key tty_read_key(int timeout_ms, unsigned char *ch) {
   if (!isatty(0)) return TTY_KEY_NONE;
   unsigned char c = 0;
@@ -196,16 +234,14 @@ tty_key tty_read_key(int timeout_ms, unsigned char *ch) {
   size_t n = 0;
   seq[n++] = 27;
   r = read_byte(40, &c);
-  if (r == 0) return TTY_KEY_ESC;
-  if (r < 0) return TTY_KEY_ESC;
+  if (r <= 0) return TTY_KEY_ESC; /* nothing followed: a real ESC */
   seq[n++] = c;
   if (c == '[' || c == 'O') {
-    if (c == 'O') {
+    if (c == 'O') { /* SS3: one final byte */
       r = read_byte(40, &c);
       if (r <= 0) return TTY_KEY_OTHER;
       seq[n++] = c;
-    } else {
-      /* CSI: parameters then a final byte in 0x40..0x7e. */
+    } else { /* CSI: parameters then a final byte in 0x40..0x7e */
       for (;;) {
         if (n >= sizeof seq) return TTY_KEY_OTHER;
         r = read_byte(40, &c);
@@ -214,46 +250,8 @@ tty_key tty_read_key(int timeout_ms, unsigned char *ch) {
         if (c >= 0x40 && c <= 0x7e) break;
       }
     }
-    unsigned char fin = seq[n - 1];
-    if (seq[1] == 'O') {
-      if (fin == 'A') return TTY_KEY_UP;
-      if (fin == 'B') return TTY_KEY_DOWN;
-      if (fin == 'C') return TTY_KEY_RIGHT;
-      if (fin == 'D') return TTY_KEY_LEFT;
-      if (fin == 'H') return TTY_KEY_HOME;
-      if (fin == 'F') return TTY_KEY_END;
-      return TTY_KEY_OTHER;
-    }
-    if (fin == '~') {
-      int pnum = csi_num(seq, n);
-      if (pnum == 1 || pnum == 7) return TTY_KEY_HOME;
-      if (pnum == 4 || pnum == 8) return TTY_KEY_END;
-      if (pnum == 5) return TTY_KEY_PGUP;
-      if (pnum == 6) return TTY_KEY_PGDN;
-      if (pnum == 200) return TTY_KEY_PASTE_BEGIN;
-      if (pnum == 201) return TTY_KEY_PASTE_END;
-      return TTY_KEY_OTHER;
-    }
-    if (fin == 'A') return TTY_KEY_UP;
-    if (fin == 'B') return TTY_KEY_DOWN;
-    if (fin == 'C') return TTY_KEY_RIGHT;
-    if (fin == 'D') return TTY_KEY_LEFT;
-    if (fin == 'H') return TTY_KEY_HOME;
-    if (fin == 'F') return TTY_KEY_END;
-    return TTY_KEY_OTHER;
   }
-  return TTY_KEY_OTHER; /* e.g. Alt+key: not a lone ESC */
-}
-
-/* Consume one pending key, if any. A lone ESC sets *esc. Returns 1 if
-   consumed. During a turn the keyboard is a single control: typeahead is
-   discarded, but navigation sequences are classified (see tty_read_key). */
-int key_poll(int timeout_ms, int *esc) {
-  unsigned char ch;
-  tty_key k = tty_read_key(timeout_ms, &ch);
-  if (k == TTY_KEY_NONE || k == TTY_KEY_INTR) return 0;
-  if (k == TTY_KEY_ESC) *esc = 1;
-  return 1;
+  return tty_decode(seq, n);
 }
 
 /* Decide once whether to colour. Respect the two conventions a colour

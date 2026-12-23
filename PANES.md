@@ -49,7 +49,7 @@ a typed line is never echoed as junk, pane view or not. The editor keeps a
 caret: type inserts at it, backspace deletes to its left, and Left/Right /
 Home/End move it (^A/^E too), so editing is not append-only. PageUp/PageDown
 scroll the transcript viewport, and End jumps back to live output when
-scrolled. **During a turn** the same raw mode is live (`key_poll`), so ESC
+scrolled. **During a turn** the same raw mode is live (`ui_poll_key`), so ESC
 still interrupts a running command and `^C` still cancels: a wedged tool is
 cancellable even in the pane view. Navigation sequences (arrows, End,
 PageUp/PageDown) are decoded as whole keys, never mistaken for a lone ESC.

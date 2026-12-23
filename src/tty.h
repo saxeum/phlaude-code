@@ -73,10 +73,10 @@ typedef enum {
 
 tty_key tty_read_key(int timeout_ms, unsigned char *ch);
 
-/* Consume one pending key, if any. ESC sets *esc. Returns 1 if consumed.
-   During a turn the keyboard is a single control: ESC and ^C cancel a running
-   tool, so typeahead is dropped rather than leaked into the next prompt. */
-int key_poll(int timeout_ms, int *esc);
+/* Map an already-read key sequence to a key. s[0] is ESC for a sequence (a
+   lone ESC, or CSI/SS3 ...) or a plain byte otherwise. Pure, so the mapping
+   the navigation keys rely on is unit-testable with no tty. */
+tty_key tty_decode(const unsigned char *s, size_t n);
 
 /* All transcript output goes through these: in fullscreen mode it is captured
    in the scroll view; otherwise written directly to fd. */
