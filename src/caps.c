@@ -9,6 +9,10 @@
 
 static int g_ready, g_has_csr, g_has_cursor, g_has_altscreen, g_tried;
 
+/* terminfo lookups; defined below, used by the capability predicates here. */
+static char *capstr(const char *cap);
+static void emitn(buf *b, const char *cap, long a, long c);
+
 void caps_init(void) {
   if (g_tried) return;
   g_tried = 1;
@@ -28,6 +32,16 @@ void caps_init(void) {
   g_has_altscreen = g_ready && tigetstr("smcup") != (char *)-1 &&
                     tigetstr("smcup") && tigetstr("rmcup") != (char *)-1 &&
                     tigetstr("rmcup");
+}
+
+/* The mouse protocol. `kmous` is the prefix of every event the terminal sends:
+   `ESC [ <` for SGR (1006, decimal button and coordinates), `ESC [ M` for the
+   original X10 encoding (each field one byte, biased by 32). A terminal that
+   advertises no protocol at all gets no mouse reporting: a mode it does not
+   know would only leak bytes into the input stream. */
+int caps_has_mouse(void) {
+  caps_init();
+  return capstr("kmous") != NULL;
 }
 
 int caps_has_csr(void) { return g_has_csr; }
@@ -118,6 +132,23 @@ void cap_sc(buf *b) { emit_or(b, "sc", "\0337"); }
 void cap_rc(buf *b) { emit_or(b, "rc", "\0338"); }
 void cap_smam(buf *b) { emit_or(b, "smam", "\033[?7h"); }
 void cap_rmam(buf *b) { emit_or(b, "rmam", "\033[?7l"); }
+/* Mouse reporting on/off. `XM` is the capability that names both the mode and
+   its parameters (ncurses reads it the same way for mousemask); when it is
+   absent the two modes the `kmous` prefix implies are spelled out instead, so
+   tmux/screen (which carry `kmous` but no `XM`) still work. */
+void cap_mouse(buf *b, int on) {
+  if (!caps_has_mouse()) return; /* would only leak bytes into the input */
+  if (capstr("XM")) {
+    emitn(b, "XM", on ? 1 : 0, 0);
+    return;
+  }
+  /* No XM (tmux, screen): name the modes the `kmous` prefix implies. `<`
+     means SGR (decimal fields); `M` means the X10 bytes. */
+  buf_adds(b, !strcmp(capstr("kmous"), "\033[<") ? "\033[?1006;1000"
+                                                    : "\033[?1000");
+  buf_addc(b, on ? 'h' : 'l');
+}
+
 /* Bracketed paste has no VT100 fallback: enabling a mode the terminal does
    not know would not produce the markers anyway, so absence means "off". */
 void cap_be(buf *b) { emit(b, "BE"); }

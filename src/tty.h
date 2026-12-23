@@ -66,6 +66,8 @@ typedef enum {
   TTY_KEY_END,
   TTY_KEY_PGUP,
   TTY_KEY_PGDN,
+  TTY_KEY_WHEEL_UP,   /* a scroll-wheel notch: SGR 1006 or X10 encoding */
+  TTY_KEY_WHEEL_DOWN,
   TTY_KEY_PASTE_BEGIN,
   TTY_KEY_PASTE_END,
   TTY_KEY_OTHER

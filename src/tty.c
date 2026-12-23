@@ -165,6 +165,50 @@ static int read_byte(int timeout_ms, unsigned char *c) {
   return -1;
 }
 
+/* The wheel is buttons 64/65 in both mouse encodings; the low two bits name
+   the button and 4/8/16 are the shift/alt/ctrl modifiers we ignore. */
+static tty_key wheel_key(int btn) {
+  if (!(btn & 0x40)) return TTY_KEY_OTHER; /* not the wheel bit */
+  switch (btn & 0x03) {
+    case 0: return TTY_KEY_WHEEL_UP;
+    case 1: return TTY_KEY_WHEEL_DOWN;
+    default: return TTY_KEY_OTHER; /* wheel left/right: not scrolling */
+  }
+}
+
+/* `ESC [ < btn ; col ; row M|m`: an SGR 1006 mouse report. Only the wheel is a
+   key; clicks and drags are dropped so they never reach the prompt. */
+static int sgr_mouse(const unsigned char *s, size_t n, tty_key *out) {
+  if (n < 7 || (s[n - 1] != 'm' && s[n - 1] != 'M')) return 0;
+  size_t i = 3; /* after ESC [ < */
+  int v[3] = {0, 0, 0};
+  for (int k = 0; k < 3; k++) {
+    size_t digits = 0;
+    while (i < n - 1 && s[i] >= '0' && s[i] <= '9') {
+      /* Clamp: an absurd coordinate in a hostile report must not overflow. */
+      if (v[k] < 100000) v[k] = v[k] * 10 + (s[i] - '0');
+      i++;
+      digits++;
+    }
+    if (!digits) return 0;
+    if (k < 2) {
+      if (i >= n - 1 || s[i] != ';') return 0;
+      i++;
+    }
+  }
+  if (i != n - 1) return 0; /* exactly three fields, no trailing junk */
+  *out = wheel_key(v[0]);
+  return 1;
+}
+
+/* `ESC [ M btn col row`: the X10 encoding, where each field is one byte
+   biased by 32. The three bytes are part of the sequence, never typeahead. */
+static int x10_mouse(const unsigned char *s, size_t n, tty_key *out) {
+  if (n != 6) return 0;
+  *out = wheel_key((int)s[3] - 32);
+  return 1;
+}
+
 static int csi_num(const unsigned char *s, size_t n) {
   size_t i = 2; /* after ESC [ */
   int v = 0, any = 0;
@@ -179,7 +223,8 @@ static int csi_num(const unsigned char *s, size_t n) {
 /* Map a complete, already-read key sequence to a key. `s[0]` is either ESC
    (a sequence: ESC alone, CSI ... or SS3 ...) or a plain byte. Split out from
    tty_read_key() so the mapping is pure and unit-testable without a tty: this
-   is what keeps End/PageUp/PageDown from being mistaken for a lone ESC. */
+   is what keeps End/PageUp/PageDown and mouse reports from being mistaken for
+   a lone ESC or falling through as typed text. */
 tty_key tty_decode(const unsigned char *s, size_t n) {
   if (!n) return TTY_KEY_NONE;
   if (s[0] != 27) return TTY_KEY_CHAR;
@@ -187,6 +232,14 @@ tty_key tty_decode(const unsigned char *s, size_t n) {
   if (s[1] != '[' && s[1] != 'O') return TTY_KEY_OTHER; /* Alt+key, etc. */
   size_t fin_i = n - 1;
   unsigned char fin = s[fin_i];
+  if (s[1] == '[' && n > 3 && s[2] == '<') { /* SGR 1006 mouse report */
+    tty_key m = TTY_KEY_OTHER;
+    return sgr_mouse(s, n, &m) ? m : TTY_KEY_OTHER;
+  }
+  if (s[1] == '[' && n == 6 && s[2] == 'M') { /* X10 mouse report */
+    tty_key m = TTY_KEY_OTHER;
+    return x10_mouse(s, n, &m) ? m : TTY_KEY_OTHER;
+  }
   if (s[1] == 'O') { /* SS3: a single final byte */
     if (fin == 'A') return TTY_KEY_UP;
     if (fin == 'B') return TTY_KEY_DOWN;
@@ -230,7 +283,11 @@ tty_key tty_read_key(int timeout_ms, unsigned char *ch) {
     return TTY_KEY_CHAR;
   }
 
-  unsigned char seq[16];
+  /* 32 bytes: an SGR mouse report on a wide terminal is `ESC [ <` plus three
+     decimal fields (button, column, row) and a final M/m -- up to 17 bytes --
+     and a sequence that overflows the buffer would leave its tail to be read
+     back as typed junk. */
+  unsigned char seq[32];
   size_t n = 0;
   seq[n++] = 27;
   r = read_byte(40, &c);
@@ -248,6 +305,15 @@ tty_key tty_read_key(int timeout_ms, unsigned char *ch) {
         if (r <= 0) return TTY_KEY_OTHER;
         seq[n++] = c;
         if (c >= 0x40 && c <= 0x7e) break;
+      }
+      /* The X10 mouse encoding puts three raw bytes after `ESC [ M`; without
+         them the button byte would be read back as if it were typed. */
+      if (n == 3 && seq[1] == '[' && seq[2] == 'M') {
+        for (int i = 0; i < 3; i++) {
+          if (n >= sizeof seq) return TTY_KEY_OTHER;
+          if (read_byte(40, &c) <= 0) return TTY_KEY_OTHER;
+          seq[n++] = c;
+        }
       }
     }
   }
