@@ -1,10 +1,10 @@
 /* view.c -- the fullscreen transcript store and scrollable viewport.
    All transcript output goes through out_write(); in fullscreen mode it is
    parsed into logical lines (with SGR colour state per line), wrapped to the
-   terminal width, and drawn in the alternate screen. PageUp/PageDown/End move
-   the viewport independently of the incoming stream, like pi's fullscreen
-   TUI. Outside fullscreen mode out_write() is a thin write() wrapper so
-   one-shot and piped runs are unchanged. */
+   terminal width, and drawn in the alternate screen. PageUp/PageDown, the
+   mouse wheel and Up/Down move the viewport independently of the incoming
+   stream, like pi's fullscreen TUI. Outside fullscreen mode out_write() is a
+   thin write() wrapper so one-shot and piped runs are unchanged. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stdarg.h>
@@ -354,6 +354,34 @@ void view_page(int dir) {
   view_render();
 }
 
+/* Scroll `lines` rows (negative = up), clamped to the transcript. Landing on
+   the last row re-arms follow so new output resumes tracking the live end;
+   scrolling up from the live end leaves follow and keeps the current row as
+   the anchor, like a page. */
+void view_scroll(int lines) {
+  if (!g_active || !lines) return;
+  ensure_width();
+  int h = transcript_height();
+  int max_top = g_nrows > h ? g_nrows - h : 0;
+  if (max_top <= 0) {
+    g_follow = 1;
+    g_top = 0;
+    view_render();
+    return;
+  }
+  int top = g_follow ? max_top : g_top;
+  top += lines;
+  if (top >= max_top) {
+    g_top = max_top;
+    g_follow = 1;
+  } else {
+    if (top < 0) top = 0;
+    g_top = top;
+    g_follow = 0;
+  }
+  view_render();
+}
+
 void view_bottom(void) {
   if (!g_active) return;
   g_follow = 1;
@@ -395,6 +423,7 @@ int view_start(void) {
 
   buf b = {0};
   cap_smcup(&b);
+  cap_mouse(&b, 1); /* the wheel is the scroll view's, now that it exists */
   cap_cup(&b, 0, 0);
   cap_ed(&b);
   write_all(1, b.p, b.n);
@@ -407,6 +436,7 @@ void view_stop(void) {
   if (!g_active) return;
   g_active = 0;
   buf b = {0};
+  cap_mouse(&b, 0); /* hand the wheel back before the transcript is printed */
   cap_rmcup(&b);
   cap_smam(&b);
   buf_adds(&b, C_RST);
