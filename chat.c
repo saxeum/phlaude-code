@@ -250,6 +250,7 @@ static int turn_end(FooterStats *fs, double gen, double ttft, long out, int rc) 
   fs->cancelled = rc == -2;
   status_set_busy(0);   /* the turn is done: rest the spinner on its idle dot */
   agent_state("idle", NULL); /* and back at the prompt, ready for input */
+  if (rc == 0) agent_say_done(); /* optional chime; quiet unless $CHAT_SAY */
   status_refresh(fs);
   return rc;
 }
@@ -677,6 +678,7 @@ int main(int argc, char **argv) {
     footer_put(&g_foot);
     log_turn(g_msgs[1].content); /* message 1 is the one-shot prompt */
     if (!no_agent) agent_done();
+    if (rc == 0) agent_say_done(); /* the one-shot turn is over */
     rc = rc == -2 ? 130 : (rc ? 1 : 0);
   } else {
     char *line = NULL;

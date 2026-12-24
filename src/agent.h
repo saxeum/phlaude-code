@@ -10,7 +10,10 @@
 
    Either way we report the same three states -- working, blocked, idle --
    plus our session id so the pane comes back as the same session after a
-   restore. Reporting is fire-and-forget and silent outside Herdr. */
+   restore. Reporting is fire-and-forget and silent outside Herdr.
+
+   The same file also carries the optional "say the turn is done" hook: one
+   detached command, run only when $CHAT_SAY is set. See agent_say_done. */
 #ifndef CHAT_AGENT_H
 #define CHAT_AGENT_H
 
@@ -33,6 +36,14 @@ void agent_done(void);
 /* Release the pane: called when phlaude-code really exits (not on suspend or
    a mid-session reset). No-op outside Herdr. */
 void agent_release(void);
+
+/* Speak "the turn is done", if the user asked for it. Runs $CHAT_SAY (a shell
+   command) once, detached, with no wait: silent unless $CHAT_SAY is set and
+   non-empty. Called at the end of a *successful* turn -- both the interactive
+   loop and the one-shot path -- so a failure or an ESC interrupt stays quiet.
+   Nothing else in the process depends on it; a missing player is not an
+   error. */
+void agent_say_done(void);
 
 /* --- pure encoders, exposed for tests (no tty, no fork) --- */
 
