@@ -13,7 +13,8 @@
    restore. Reporting is fire-and-forget and silent outside Herdr.
 
    The same file also carries the optional "say the turn is done" hook: one
-   detached command, run only when $CHAT_SAY is set. See agent_say_done. */
+   command, run only when $CHAT_SAY is set, whose playing child a lone ESC can
+   silence. See agent_say_done and agent_say_stop. */
 #ifndef CHAT_AGENT_H
 #define CHAT_AGENT_H
 
@@ -41,9 +42,14 @@ void agent_release(void);
    command) once, detached, with no wait: silent unless $CHAT_SAY is set and
    non-empty. Called at the end of a *successful* turn -- both the interactive
    loop and the one-shot path -- so a failure or an ESC interrupt stays quiet.
-   Nothing else in the process depends on it; a missing player is not an
-   error. */
+   The child's pid is remembered so agent_say_stop() can silence it; a missing
+   player is not an error. */
 void agent_say_done(void);
+
+/* Silence a clip still playing from agent_say_done() (a lone ESC at the
+   prompt or during a turn). Kills the player's process group and reaps it, so
+   no zombie is left; a no-op when nothing is playing. */
+void agent_say_stop(void);
 
 /* --- pure encoders, exposed for tests (no tty, no fork) --- */
 

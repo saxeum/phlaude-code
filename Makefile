@@ -80,9 +80,16 @@ test-pty: phlaude tests/pty_history.c ## end-to-end pty history test
 	$(CC) -O1 -g -Wall -Wextra -o tests/pty_history tests/pty_history.c $(PTYLIBS)
 	./tests/pty_history
 
+# End-to-end: a real turn (mock OpenRouter) starts $CHAT_SAY, then a lone ESC at
+# the prompt must silence the still-playing clip. Proves the ESC wiring, which
+# the unit suite (no fork) cannot.
+test-say: phlaude tests/pty_say_esc.c ## end-to-end: ESC silences $CHAT_SAY
+	$(CC) -O1 -g -Wall -Wextra -o tests/pty_say_esc tests/pty_say_esc.c $(PTYLIBS)
+	./tests/pty_say_esc
+
 clean: ## remove build artifacts
-	rm -f phlaude phlaude-debug tests/test tests/test-asan tests/pty_history *.o src/*.o *.d src/*.d tests/*.d
+	rm -f phlaude phlaude-debug tests/test tests/test-asan tests/pty_history tests/pty_say_esc *.o src/*.o *.d src/*.d tests/*.d
 
 -include $(OBJ:.o=.d)
 
-.PHONY: phlaude help native debug test test-asan test-pty clean
+.PHONY: phlaude help native debug test test-asan test-pty test-say clean
