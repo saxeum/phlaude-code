@@ -1211,6 +1211,17 @@ static void test_agent_osc_resume(void) {
   buf_free(&o);
 }
 
+/* agent_say_done() is a fork, so only its two silent paths are unit-testable
+   here: unset and empty $CHAT_SAY both return without spawning. A set value is
+   exercised end-to-end by running the binary (see the commit message). */
+static void test_agent_say_done(void) {
+  unsetenv("CHAT_SAY");
+  agent_say_done();               /* must not fork, must not crash */
+  setenv("CHAT_SAY", "", 1);
+  agent_say_done();               /* empty is treated as unset */
+  unsetenv("CHAT_SAY");
+}
+
 static void test_session(void) {
   /* path naming is pure */
   char path[256];
@@ -1483,6 +1494,7 @@ int main(void) {
   test_agent_b64();
   test_agent_osc_status();
   test_agent_osc_resume();
+  test_agent_say_done();
   test_session();
   test_env_file();
   test_context_find();

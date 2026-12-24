@@ -22,6 +22,8 @@ BRAVE_API_KEY        optional, for web search (tools/brave, env or ~/.env)
 CHAT_MODEL           OpenRouter model id to use
 CHAT_MODEL_NAME      short label for the footer (defaults to the model id)
 CHAT_MAX_ITER        cap on tool iterations per turn (default 64)
+CHAT_SAY             optional shell command run when a turn finishes
+                     (e.g. `paplay ~/done.wav`); unset means silent
 ```
 
 `tools/brave` shells out to Brave Search; `phlaude` finds it on `PATH`.
@@ -270,6 +272,27 @@ no helper the markdown simply stands.
 `--no-agent` turns the reporting off; a Herdr restart resumes the pane by
 running `phlaude --resume <id>` (the CLI needs `phlaude` on `PATH`, the app accepts
 this executable's absolute path).
+
+### Saying a turn is done (`$CHAT_SAY`)
+
+`agent_say_done()` is the one agent hook that is not about Herdr: when
+`CHAT_SAY` is set to a shell command, `phlaude` runs it once at the end of a
+**successful** turn — in the interactive loop and on the one-shot path alike.
+It is detached (no wait, stdio to `/dev/null`), so a slow player never delays
+the prompt, and an ESC interrupt, an API error or a batch of tool iterations
+that never finished all stay silent: only `rc == 0` speaks.
+
+```bash
+# a fixed chime, pre-rendered so no synthesis is in the hot path
+piper -m ~/.local/share/piper-voices/en_US-lessac-high.onnx \
+      -f ~/.local/share/piper-voices/done.wav <<< 'Task complete.'
+CHAT_SAY='paplay ~/.local/share/piper-voices/done.wav' phlaude
+```
+
+The command is a whole shell line, so anything works —
+`CHAT_SAY='spd-say -y en_US-lessac-high "done"'` synthesizes fresh text at the
+cost of a second or two of latency. Pre-rendering is the cheaper habit.
+Unset (or empty) `CHAT_SAY` is the default and spawns nothing.
 
 ## The herdr tool
 

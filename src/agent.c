@@ -1,9 +1,13 @@
-/* agent.c -- self-reporting to Herdr. See agent.h.
+/* agent.c -- self-reporting to Herdr, plus the "turn is done" say hook.
 
    The CLI path shells out to `herdr pane report-agent`; the native path
    writes OSC 7501 (status) and, when the terminal handed us a token, OSC
    7577 (resume) to the tty. Both are best effort: a report that fails never
-   interrupts a turn. */
+   interrupts a turn.
+
+   agent_say_done() is the odd one out: it is not a Herdr report at all, just
+   one detached command from $CHAT_SAY. It lives here because it shares the
+   fire-and-forget fork/exec shape and the "never disturb the turn" rule. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -214,6 +218,30 @@ static void cli_resume(void) {
   argv[k++] = (char *)session_id();
   argv[k] = NULL;
   spawn_herdr(argv);
+}
+
+/* ------------------------------------------------------------- say on done */
+
+/* Fork a detached shell running `cmd` and never wait on it. Like spawn_herdr,
+   but the command is a whole shell line, so it goes through /bin/bash -c and
+   inherits PATH. The child's stdio is /dev/null: a player's own chatter (or a
+   not-found message) must not land in the transcript. A fork failure is
+   silent -- a missing chime is never worth a word. */
+static void spawn_say(const char *cmd) {
+  pid_t pid = fork();
+  if (pid < 0) return;
+  if (pid == 0) {
+    int d = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (d >= 0) { dup2(d, 0); dup2(d, 1); dup2(d, 2); close(d); }
+    execl("/bin/bash", "bash", "-c", cmd, (char *)NULL);
+    _exit(127);
+  }
+}
+
+void agent_say_done(void) {
+  const char *cmd = getenv("CHAT_SAY");
+  if (!cmd || !*cmd) return;
+  spawn_say(cmd);
 }
 
 /* ------------------------------------------------------------------ public */
