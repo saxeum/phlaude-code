@@ -7,6 +7,7 @@
  * log head/tail summary, and the tool schema the request advertises.
  */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <locale.h>
 #include <stdio.h>
@@ -15,6 +16,8 @@
 #include <unistd.h>
 #include <limits.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
 
 #include "../src/agent.h"
 #include "../src/api.h"
@@ -1222,6 +1225,36 @@ static void test_agent_say_done(void) {
   unsetenv("CHAT_SAY");
 }
 
+/* A lone ESC silences a clip still playing (and reaps it: no zombie). Start a
+   child that outlives the call -- `sleep 30` in its own process group, exactly
+   what spawn_say builds -- then agent_say_stop() must return promptly because
+   the child is gone, not after the sleep would have ended. The child is a
+   shell so `sleep` is a grandchild: killing the process group is what proves
+   the group, not just the shell pid, is signalled. */
+static void test_agent_say_stop(void) {
+  /* Nothing playing: a no-op, must not block or crash. */
+  agent_say_stop();
+
+  setenv("CHAT_SAY", "sleep 30", 1);
+  agent_say_done(); /* starts the clip */
+
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  agent_say_stop();
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  double took = (double)(t1.tv_sec - t0.tv_sec) +
+                (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+  CHECK(took < 5.0); /* killed, not waited out (the sleep is 30s) */
+
+  /* Reaped, not orphaned: waitpid finds nothing left to collect. */
+  int status = 0;
+  CHECK(waitpid(-1, &status, WNOHANG) == -1 && errno == ECHILD);
+
+  /* A second stop with nothing playing stays a no-op. */
+  agent_say_stop();
+  unsetenv("CHAT_SAY");
+}
+
 static void test_session(void) {
   /* path naming is pure */
   char path[256];
@@ -1495,6 +1528,7 @@ int main(void) {
   test_agent_osc_status();
   test_agent_osc_resume();
   test_agent_say_done();
+  test_agent_say_stop();
   test_session();
   test_env_file();
   test_context_find();

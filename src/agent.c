@@ -11,10 +11,12 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "agent.h"
@@ -222,26 +224,56 @@ static void cli_resume(void) {
 
 /* ------------------------------------------------------------- say on done */
 
-/* Fork a detached shell running `cmd` and never wait on it. Like spawn_herdr,
-   but the command is a whole shell line, so it goes through /bin/bash -c and
-   inherits PATH. The child's stdio is /dev/null: a player's own chatter (or a
-   not-found message) must not land in the transcript. A fork failure is
-   silent -- a missing chime is never worth a word. */
-static void spawn_say(const char *cmd) {
+/* The player started by agent_say_done(), or 0 when none is running. Kept so
+   a lone ESC can silence a long clip: the child is its own process group, so
+   killing -pid reaches the whole line (`piper ... | aplay`) and not just the
+   shell that ran it. */
+static pid_t g_say_pid;
+
+/* Fork a shell running `cmd` in its own process group and return its pid, or
+   0 on a fork failure. Like spawn_herdr, but the command is a whole shell line
+   through /bin/bash -c, so it inherits PATH. The child's stdio is /dev/null: a
+   player's own chatter (or a not-found message) must not land in the
+   transcript. A fork failure is silent -- a missing chime is never worth a
+   word. */
+static pid_t spawn_say(const char *cmd) {
   pid_t pid = fork();
-  if (pid < 0) return;
+  if (pid < 0) return 0;
   if (pid == 0) {
+    setpgid(0, 0); /* own group: the clip's player dies with the shell */
     int d = open("/dev/null", O_RDWR | O_CLOEXEC);
     if (d >= 0) { dup2(d, 0); dup2(d, 1); dup2(d, 2); close(d); }
     execl("/bin/bash", "bash", "-c", cmd, (char *)NULL);
     _exit(127);
   }
+  setpgid(pid, pid); /* also here: ESC can arrive before the child runs */
+  return pid;
+}
+
+/* Silence a clip still playing: SIGTERM the player's process group, then
+   SIGKILL if it lingers past a short grace. A no-op with nothing playing. Safe
+   from the ESC paths -- it never blocks beyond ~200ms, and the pid is cleared
+   either way, so the child is always reaped and no zombie is left behind. */
+void agent_say_stop(void) {
+  if (g_say_pid <= 0) return;
+  pid_t pid = g_say_pid;
+  g_say_pid = 0;
+  if (kill(-pid, SIGTERM) != 0) kill(pid, SIGTERM);
+  int status = 0;
+  for (int i = 0; i < 20; i++) {
+    if (waitpid(pid, &status, WNOHANG) == pid) return; /* gone */
+    struct timespec ts = {0, 10 * 1000 * 1000};
+    nanosleep(&ts, NULL);
+  }
+  if (kill(-pid, SIGKILL) != 0) kill(pid, SIGKILL);
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 }
 
 void agent_say_done(void) {
   const char *cmd = getenv("CHAT_SAY");
   if (!cmd || !*cmd) return;
-  spawn_say(cmd);
+  agent_say_stop(); /* silence and reap any clip from the previous turn */
+  g_say_pid = spawn_say(cmd);
 }
 
 /* ------------------------------------------------------------------ public */

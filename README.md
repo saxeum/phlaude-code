@@ -23,7 +23,8 @@ CHAT_MODEL           OpenRouter model id to use
 CHAT_MODEL_NAME      short label for the footer (defaults to the model id)
 CHAT_MAX_ITER        cap on tool iterations per turn (default 64)
 CHAT_SAY             optional shell command run when a turn finishes
-                     (e.g. `paplay ~/done.wav`); unset means silent
+                     (e.g. `paplay ~/done.wav`); unset means silent. A lone
+                     ESC stops a clip still playing
 ```
 
 `tools/brave` shells out to Brave Search; `phlaude` finds it on `PATH`.
@@ -293,6 +294,13 @@ The command is a whole shell line, so anything works —
 `CHAT_SAY='spd-say -y en_US-lessac-high "done"'` synthesizes fresh text at the
 cost of a second or two of latency. Pre-rendering is the cheaper habit.
 Unset (or empty) `CHAT_SAY` is the default and spawns nothing.
+
+**A lone ESC stops a clip still playing** — at the prompt or mid-turn — so a
+long paragraph you have already read does not have to finish. The player runs
+in its own process group and its pid is kept, so `piper ... | aplay` is killed
+whole and reaped: no clip lingers, and no zombie is left behind (the pre-fix
+code never reaped its child at all). ESC still does everything it did before
+(clear the line, cancel a turn); silencing is just one more thing it does.
 
 ## The herdr tool
 

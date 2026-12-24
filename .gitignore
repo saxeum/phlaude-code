@@ -7,4 +7,5 @@ core.*
 chat-asan
 tests/test-asan
 tests/pty_history
+tests/pty_say_esc
 review.md

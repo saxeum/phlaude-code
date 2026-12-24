@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "agent.h"
 #include "api.h"
 #include "caps.h"
 #include "ctx.h"
@@ -826,7 +827,8 @@ ptrdiff_t read_line_ui(char **out, size_t *cap, const FooterStats *fs) {
       }
       continue;
     }
-    if (k == TTY_KEY_ESC) { /* a lone ESC: clear the line */
+    if (k == TTY_KEY_ESC) { /* a lone ESC: clear the line, silence a clip */
+      agent_say_stop();
       b.n = 0;
       cur = 0;
       prompt_redraw("", 0, 0, fs);
@@ -950,7 +952,7 @@ int ui_poll_key(int timeout_ms) {
   unsigned char ch = 0;
   tty_key k = tty_read_key(timeout_ms, &ch);
   if (k == TTY_KEY_NONE || k == TTY_KEY_INTR) return 0;
-  if (k == TTY_KEY_ESC) return 1;
+  if (k == TTY_KEY_ESC) { agent_say_stop(); return 1; }
   if (!g_full) return 0;
   if (k == TTY_KEY_PGUP) view_page(-1);
   else if (k == TTY_KEY_PGDN) view_page(1);
